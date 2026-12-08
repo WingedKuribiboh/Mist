@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080"><defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B2838" stop-opacity="1"/><stop offset="1" stop-color="#0E141B" stop-opacity="1"/></linearGradient><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3a55" stop-opacity="1"/><stop offset="1" stop-color="#0E141B" stop-opacity="1"/></linearGradient><linearGradient id="g3" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0E141B" stop-opacity="0.92"/><stop offset="0.65" stop-color="#0E141B" stop-opacity="0.35"/><stop offset="1" stop-color="#0E141B" stop-opacity="0"/></linearGradient><linearGradient id="g4" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6a7a12" stop-opacity="1"/><stop offset="1" stop-color="#0a0a0a" stop-opacity="1"/></linearGradient><linearGradient id="g5" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9a21b" stop-opacity="1"/><stop offset="1" stop-color="#7a3b10" stop-opacity="1"/></linearGradient><linearGradient id="g6" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e5f2a" stop-opacity="1"/><stop offset="1" stop-color="#0f2a14" stop-opacity="1"/></linearGradient><linearGradient id="g7" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2701e" stop-opacity="1"/><stop offset="1" stop-color="#8c2b0b" stop-opacity="1"/></linearGradient><linearGradient id="g8" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3b2a78" stop-opacity="1"/><stop offset="1" stop-color="#0a0a0a" stop-opacity="1"/></linearGradient><linearGradient id="g9" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e5f2a" stop-opacity="1"/><stop offset="1" stop-color="#0f2a14" stop-opacity="1"/></linearGradient><linearGradient id="g10" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2701e" stop-opacity="1"/><stop offset="1" stop-color="#8c2b0b" stop-opacity="1"/></linearGradient><linearGradient id="g11" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f6f7a" stop-opacity="1"/><stop offset="1" stop-color="#2c2c34" stop-opacity="1"/></linearGradient><linearGradient id="g12" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1b7a70" stop-opacity="1"/><stop offset="1" stop-color="#0a0a0a" stop-opacity="1"/></linearGradient><linearGradient id="g13" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2701e" stop-opacity="1"/><stop offset="1" stop-color="#8c2b0b" stop-opacity="1"/></linearGradient><linearGradient id="g14" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f6f7a" stop-opacity="1"/><stop offset="1" stop-color="#2c2c34" stop-opacity="1"/></linearGradient><linearGradient id="g15" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f4fa8" stop-opacity="1"/><stop offset="1" stop-color="#0b1d44" stop-opacity="1"/></linearGradient><linearGradient id="g16" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#555a62" stop-opacity="1"/><stop offset="1" stop-color="#0a0a0a" stop-opacity="1"/></linearGradient><linearGradient id="g17" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f6f7a" stop-opacity="1"/><stop offset="1" stop-color="#2c2c34" stop-opacity="1"/></linearGradient><linearGradient id="g18" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f4fa8" stop-opacity="1"/><stop offset="1" stop-color="#0b1d44" stop-opacity="1"/></linearGradient><linearGradient id="g19" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b0273a" stop-opacity="1"/><stop offset="1" stop-color="#4a0d18" stop-opacity="1"/></linearGradient><linearGradient id="g20" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6b4d8f" stop-opacity="1"/><stop offset="1" stop-color="#0a0a0a" stop-opacity="1"/></linearGradient><linearGradient id="g21" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f4fa8" stop-opacity="1"/><stop offset="1" stop-color="#0b1d44" stop-opacity="1"/></linearGradient><linearGradient id="g22" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b0273a" stop-opacity="1"/><stop offset="1" stop-color="#4a0d18" stop-opacity="1"/></linearGradient><linearGradient id="g23" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a8f7d" stop-opacity="1"/><stop offset="1" stop-color="#0f3a33" stop-opacity="1"/></linearGradient><linearGradient id="g24" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#222831" stop-opacity="1"/><stop offset="1" stop-color="#0a0a0a" stop-opacity="1"/></linearGradient><linearGradient id="g25" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b0273a" stop-opacity="1"/><stop offset="1" stop-color="#4a0d18" stop-opacity="1"/></linearGradient><linearGradient id="g26" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a8f7d" stop-opacity="1"/><stop offset="1" stop-color="#0f3a33" stop-opacity="1"/></linearGradient><linearGradient id="g27" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7b4fc4" stop-opacity="1"/><stop offset="1" stop-color="#2a1458" stop-opacity="1"/></linearGradient></defs>
+<rect x="0" y="0" width="1920" height="1080" fill="url(#g1)"/>
+<text x="43" y="58.0" font-family="Segoe UI" font-size="28" font-weight="700" fill="#E8EEF3" letter-spacing="4">STORE</text>
+<rect x="1635" y="18" width="244" height="60" rx="30" fill="#000000" fill-opacity="0.6"/>
+<text x="1757" y="57.0" font-family="Segoe UI" font-size="26" font-weight="500" fill="#FFFFFF" text-anchor="middle">100%   11:45 AM</text>
+<rect x="0" y="96" width="1920" height="337" fill="url(#g2)"/>
+<rect x="0" y="96" width="1920" height="337" fill="url(#g3)"/>
+<text x="41" y="240.0" font-family="Segoe UI" font-size="58" font-weight="700" fill="#E8EEF3">Game Boy Color</text>
+<text x="41" y="296.0" font-family="Segoe UI" font-size="31" font-weight="600" fill="#66C0F4" letter-spacing="1">6 games</text>
+<text x="41" y="468.0" font-family="Segoe UI" font-size="29" fill="#E8EEF3" fill-opacity="0.55">Recently added</text>
+<text x="301" y="468.0" font-family="Segoe UI" font-size="31" font-weight="600" fill="#FFFFFF">Platforms</text>
+<text x="490" y="468.0" font-family="Segoe UI" font-size="29" fill="#E8EEF3" fill-opacity="0.55">Collections</text>
+<text x="702" y="465.0" font-family="Segoe UI" font-size="20" fill="#66C0F4">▼</text>
+<rect x="0" y="477" width="675" height="338" rx="64" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="8" y="488" width="656" height="316" rx="53" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="19" y="499" width="634" height="294" rx="42" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="30" y="510" width="612" height="272" rx="31" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="39" y="519" width="594" height="254" rx="22" fill="none" stroke="#66C0F4" stroke-width="4"/>
+<rect x="41" y="521" width="590" height="250" rx="20" fill="url(#g4)"/>
+<text x="73" y="639.0" font-family="Segoe UI" font-size="38" font-weight="900" fill="#FFFFFF" font-style="italic">GAME BOY</text>
+<text x="73" y="731.0" font-family="Segoe UI" font-size="26" fill="#FFFFFF" fill-opacity="0.75">4 games</text>
+<rect x="411" y="569" width="117" height="166" rx="10" fill="url(#g5)"/>
+<rect x="465" y="573" width="117" height="166" rx="10" fill="url(#g6)"/>
+<rect x="519" y="577" width="117" height="166" rx="10" fill="url(#g7)"/>
+<rect x="655" y="521" width="590" height="250" rx="20" fill="url(#g8)"/>
+<text x="687" y="639.0" font-family="Segoe UI" font-size="38" font-weight="900" fill="#FFFFFF" font-style="italic">GAME BOY</text>
+<text x="687" y="684.6" font-family="Segoe UI" font-size="38" font-weight="900" fill="#FFFFFF" font-style="italic">ADVANCE</text>
+<text x="687" y="731.0" font-family="Segoe UI" font-size="26" fill="#FFFFFF" fill-opacity="0.75">9 games</text>
+<rect x="1025" y="569" width="117" height="166" rx="10" fill="url(#g9)"/>
+<rect x="1079" y="573" width="117" height="166" rx="10" fill="url(#g10)"/>
+<rect x="1133" y="577" width="117" height="166" rx="10" fill="url(#g11)"/>
+<rect x="1269" y="521" width="590" height="250" rx="20" fill="url(#g12)"/>
+<text x="1301" y="639.0" font-family="Segoe UI" font-size="38" font-weight="900" fill="#FFFFFF" font-style="italic">GAME BOY</text>
+<text x="1301" y="684.6" font-family="Segoe UI" font-size="38" font-weight="900" fill="#FFFFFF" font-style="italic">COLOR</text>
+<text x="1301" y="731.0" font-family="Segoe UI" font-size="26" fill="#FFFFFF" fill-opacity="0.75">6 games</text>
+<rect x="1639" y="569" width="117" height="166" rx="10" fill="url(#g13)"/>
+<rect x="1693" y="573" width="117" height="166" rx="10" fill="url(#g14)"/>
+<rect x="1747" y="577" width="117" height="166" rx="10" fill="url(#g15)"/>
+<rect x="41" y="783" width="590" height="250" rx="20" fill="url(#g16)"/>
+<text x="73" y="901.0" font-family="Segoe UI" font-size="38" font-weight="900" fill="#FFFFFF" font-style="italic">NINTENDO DS</text>
+<text x="73" y="993.0" font-family="Segoe UI" font-size="26" fill="#FFFFFF" fill-opacity="0.75">12 games</text>
+<rect x="411" y="831" width="117" height="166" rx="10" fill="url(#g17)"/>
+<rect x="465" y="835" width="117" height="166" rx="10" fill="url(#g18)"/>
+<rect x="519" y="839" width="117" height="166" rx="10" fill="url(#g19)"/>
+<rect x="655" y="783" width="590" height="250" rx="20" fill="url(#g20)"/>
+<text x="687" y="901.0" font-family="Segoe UI" font-size="38" font-weight="900" fill="#FFFFFF" font-style="italic">SUPER NINTENDO</text>
+<text x="687" y="993.0" font-family="Segoe UI" font-size="26" fill="#FFFFFF" fill-opacity="0.75">8 games</text>
+<rect x="1025" y="831" width="117" height="166" rx="10" fill="url(#g21)"/>
+<rect x="1079" y="835" width="117" height="166" rx="10" fill="url(#g22)"/>
+<rect x="1133" y="839" width="117" height="166" rx="10" fill="url(#g23)"/>
+<rect x="1269" y="783" width="590" height="250" rx="20" fill="url(#g24)"/>
+<text x="1301" y="901.0" font-family="Segoe UI" font-size="38" font-weight="900" fill="#FFFFFF" font-style="italic">SEGA GENESIS</text>
+<text x="1301" y="993.0" font-family="Segoe UI" font-size="26" fill="#FFFFFF" fill-opacity="0.75">5 games</text>
+<rect x="1639" y="831" width="117" height="166" rx="10" fill="url(#g25)"/>
+<rect x="1693" y="835" width="117" height="166" rx="10" fill="url(#g26)"/>
+<rect x="1747" y="839" width="117" height="166" rx="10" fill="url(#g27)"/>
+<rect x="41" y="930" width="139" height="68" rx="34.0" fill="#23303F"/>
+<text x="110.5" y="973.0" font-family="Segoe UI" font-size="26" fill="#E8EEF3" text-anchor="middle">Search</text>
+<rect x="202" y="930" width="132" height="68" rx="34.0" fill="#23303F"/>
+<text x="268.0" y="973.0" font-family="Segoe UI" font-size="26" fill="#E8EEF3" text-anchor="middle">Server</text>
+<rect x="0" y="1012" width="1920" height="68" fill="#000000" fill-opacity="0.35"/>
+<text x="41" y="1054.0" font-family="Segoe UI" font-size="22" fill="#8F98A0">A Download    B Back    HOME Menu</text>
+</svg>

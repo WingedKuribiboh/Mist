@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080"><defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B2838" stop-opacity="1"/><stop offset="1" stop-color="#0E141B" stop-opacity="1"/></linearGradient></defs>
+<rect x="0" y="0" width="1920" height="1080" fill="url(#g1)"/>
+<text x="43" y="58.0" font-family="Segoe UI" font-size="28" font-weight="700" fill="#E8EEF3" letter-spacing="4">HOME</text>
+<rect x="1635" y="18" width="244" height="60" rx="30" fill="#000000" fill-opacity="0.6"/>
+<text x="1757" y="57.0" font-family="Segoe UI" font-size="26" font-weight="500" fill="#FFFFFF" text-anchor="middle">100%   11:45 AM</text>
+<rect x="0" y="0" width="1920" height="1080" fill="#000000" fill-opacity="0.55"/>
+<rect x="0" y="0" width="428" height="1080" fill="#171D25"/>
+<text x="214" y="140.0" font-family="Segoe UI" font-size="58" font-weight="900" fill="#E8EEF3" text-anchor="middle" letter-spacing="12">MIST</text>
+<rect x="0" y="186" width="450" height="188" rx="62" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="0" y="197" width="439" height="166" rx="51" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="0" y="208" width="428" height="144" rx="40" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="11" y="219" width="406" height="122" rx="29" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="20" y="228" width="388" height="104" rx="20" fill="none" stroke="#66C0F4" stroke-width="4"/>
+<rect x="22" y="230" width="384" height="100" rx="18" fill="#1A9FFF"/>
+<rect x="54" y="262" width="36" height="36" rx="8" fill="#FFFFFF"/>
+<text x="116" y="294.0" font-family="Segoe UI" font-size="32" fill="#E8EEF3">Home</text>
+<rect x="54" y="382" width="36" height="36" rx="8" fill="#8F98A0"/>
+<text x="116" y="414.0" font-family="Segoe UI" font-size="32" fill="#E8EEF3">Library</text>
+<rect x="54" y="502" width="36" height="36" rx="8" fill="#8F98A0"/>
+<text x="116" y="534.0" font-family="Segoe UI" font-size="32" fill="#E8EEF3">Discord</text>
+<rect x="54" y="622" width="36" height="36" rx="8" fill="#8F98A0"/>
+<text x="116" y="654.0" font-family="Segoe UI" font-size="32" fill="#E8EEF3">Store</text>
+<rect x="54" y="742" width="36" height="36" rx="8" fill="#8F98A0"/>
+<text x="116" y="774.0" font-family="Segoe UI" font-size="32" fill="#E8EEF3">Settings</text>
+<rect x="0" y="1012" width="1920" height="68" fill="#000000" fill-opacity="0.35"/>
+<text x="41" y="1054.0" font-family="Segoe UI" font-size="22" fill="#8F98A0">A Play    Y Options    HOME Menu    START Settings</text>
+</svg>

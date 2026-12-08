@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080"><defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B2838" stop-opacity="1"/><stop offset="1" stop-color="#0E141B" stop-opacity="1"/></linearGradient><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3a55" stop-opacity="1"/><stop offset="1" stop-color="#0E141B" stop-opacity="1"/></linearGradient><linearGradient id="g3" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0E141B" stop-opacity="0.92"/><stop offset="0.65" stop-color="#0E141B" stop-opacity="0.35"/><stop offset="1" stop-color="#0E141B" stop-opacity="0"/></linearGradient><linearGradient id="g4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9a21b" stop-opacity="1"/><stop offset="1" stop-color="#7a3b10" stop-opacity="1"/></linearGradient><linearGradient id="g5" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.8"/></linearGradient><linearGradient id="g6" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e5f2a" stop-opacity="1"/><stop offset="1" stop-color="#0f2a14" stop-opacity="1"/></linearGradient><linearGradient id="g7" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.8"/></linearGradient><linearGradient id="g8" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2701e" stop-opacity="1"/><stop offset="1" stop-color="#8c2b0b" stop-opacity="1"/></linearGradient><linearGradient id="g9" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.8"/></linearGradient></defs>
+<rect x="0" y="0" width="1920" height="1080" fill="url(#g1)"/>
+<text x="43" y="58.0" font-family="Segoe UI" font-size="28" font-weight="700" fill="#E8EEF3" letter-spacing="4">STORE</text>
+<rect x="1635" y="18" width="244" height="60" rx="30" fill="#000000" fill-opacity="0.6"/>
+<text x="1757" y="57.0" font-family="Segoe UI" font-size="26" font-weight="500" fill="#FFFFFF" text-anchor="middle">100%   11:45 AM</text>
+<rect x="0" y="96" width="1920" height="337" fill="url(#g2)"/>
+<rect x="0" y="96" width="1920" height="337" fill="url(#g3)"/>
+<text x="41" y="240.0" font-family="Segoe UI" font-size="58" font-weight="700" fill="#E8EEF3">Pokémon Diamond Version</text>
+<text x="41" y="296.0" font-family="Segoe UI" font-size="31" font-weight="600" fill="#66C0F4" letter-spacing="1">Nintendo DS  •  65 MB</text>
+<text x="41" y="346.0" font-family="Segoe UI" font-size="27" fill="#E8EEF3" fill-opacity="0.8">Pokémon Diamond Version and Pearl Version are role-playing games developed by Game Freak.</text>
+<text x="41" y="468.0" font-family="Segoe UI" font-size="31" font-weight="600" fill="#FFFFFF">Recently added</text>
+<text x="315" y="468.0" font-family="Segoe UI" font-size="29" fill="#E8EEF3" fill-opacity="0.55">Platforms</text>
+<text x="495" y="468.0" font-family="Segoe UI" font-size="29" fill="#E8EEF3" fill-opacity="0.55">Collections</text>
+<text x="707" y="465.0" font-family="Segoe UI" font-size="20" fill="#66C0F4">▼</text>
+<rect x="0" y="477" width="625" height="340" rx="58" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="8" y="488" width="606" height="318" rx="47" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="19" y="499" width="584" height="296" rx="36" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="30" y="510" width="562" height="274" rx="25" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="39" y="519" width="544" height="256" rx="16" fill="none" stroke="#66C0F4" stroke-width="4"/>
+<rect x="41" y="521" width="540" height="252" rx="14" fill="url(#g4)"/>
+<rect x="41" y="647" width="540" height="126" rx="14" fill="url(#g5)"/>
+<text x="63" y="753.0" font-family="Segoe UI" font-size="30" font-weight="700" fill="#FFFFFF">Pokémon</text>
+<text x="63" y="789.0" font-family="Segoe UI" font-size="30" font-weight="700" fill="#FFFFFF">HeartGold</text>
+<rect x="608" y="521" width="540" height="252" rx="14" fill="url(#g6)"/>
+<rect x="608" y="647" width="540" height="126" rx="14" fill="url(#g7)"/>
+<text x="630" y="753.0" font-family="Segoe UI" font-size="30" font-weight="700" fill="#FFFFFF">Soul Sacrifice</text>
+<text x="630" y="789.0" font-family="Segoe UI" font-size="30" font-weight="700" fill="#FFFFFF">Delta</text>
+<rect x="1175" y="521" width="540" height="252" rx="14" fill="url(#g8)"/>
+<rect x="1175" y="647" width="540" height="126" rx="14" fill="url(#g9)"/>
+<text x="1197" y="753.0" font-family="Segoe UI" font-size="30" font-weight="700" fill="#FFFFFF">Pokémon</text>
+<text x="1197" y="789.0" font-family="Segoe UI" font-size="30" font-weight="700" fill="#FFFFFF">FireRed</text>
+<rect x="41" y="930" width="139" height="68" rx="34.0" fill="#23303F"/>
+<text x="110.5" y="973.0" font-family="Segoe UI" font-size="26" fill="#E8EEF3" text-anchor="middle">Search</text>
+<rect x="202" y="930" width="132" height="68" rx="34.0" fill="#23303F"/>
+<text x="268.0" y="973.0" font-family="Segoe UI" font-size="26" fill="#E8EEF3" text-anchor="middle">Server</text>
+<rect x="0" y="1012" width="1920" height="68" fill="#000000" fill-opacity="0.35"/>
+<text x="41" y="1054.0" font-family="Segoe UI" font-size="22" fill="#8F98A0">A Download    B Back    HOME Menu</text>
+</svg>

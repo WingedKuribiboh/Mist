@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080"><defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B2838" stop-opacity="1"/><stop offset="1" stop-color="#0E141B" stop-opacity="1"/></linearGradient><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9a21b" stop-opacity="1"/><stop offset="1" stop-color="#7a3b10" stop-opacity="1"/></linearGradient><linearGradient id="g3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e5f2a" stop-opacity="1"/><stop offset="1" stop-color="#0f2a14" stop-opacity="1"/></linearGradient><linearGradient id="g4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2701e" stop-opacity="1"/><stop offset="1" stop-color="#8c2b0b" stop-opacity="1"/></linearGradient><linearGradient id="g5" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f6f7a" stop-opacity="1"/><stop offset="1" stop-color="#2c2c34" stop-opacity="1"/></linearGradient></defs>
+<rect x="0" y="0" width="1920" height="1080" fill="url(#g1)"/>
+<text x="43" y="58.0" font-family="Segoe UI" font-size="28" font-weight="700" fill="#E8EEF3" letter-spacing="4">STORE</text>
+<rect x="1635" y="18" width="244" height="60" rx="30" fill="#000000" fill-opacity="0.6"/>
+<text x="1757" y="57.0" font-family="Segoe UI" font-size="26" font-weight="500" fill="#FFFFFF" text-anchor="middle">100%   11:45 AM</text>
+<text x="41" y="175.0" font-family="Segoe UI" font-size="50" font-weight="700" fill="#E8EEF3">Game Boy</text>
+<rect x="1600" y="110" width="139" height="68" rx="34.0" fill="#23303F"/>
+<text x="1669.5" y="153.0" font-family="Segoe UI" font-size="26" fill="#E8EEF3" text-anchor="middle">Search</text>
+<rect x="1760" y="110" width="119" height="68" rx="34.0" fill="#23303F"/>
+<text x="1819.5" y="153.0" font-family="Segoe UI" font-size="26" fill="#E8EEF3" text-anchor="middle">Store</text>
+<rect x="0" y="166" width="369" height="482" rx="58" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="8" y="177" width="350" height="460" rx="47" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="19" y="188" width="328" height="438" rx="36" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="30" y="199" width="306" height="416" rx="25" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="39" y="208" width="288" height="398" rx="16" fill="none" stroke="#66C0F4" stroke-width="4"/>
+<rect x="41" y="210" width="284" height="394" rx="14" fill="url(#g2)"/>
+<text x="183.0" y="399.0" font-family="Segoe UI" font-size="30" font-weight="800" fill="#FFFFFF" text-anchor="middle">Pokémon</text>
+<text x="183.0" y="435.0" font-family="Segoe UI" font-size="30" font-weight="800" fill="#FFFFFF" text-anchor="middle">HeartGold</text>
+<rect x="352" y="210" width="284" height="394" rx="14" fill="url(#g3)"/>
+<text x="494.0" y="399.0" font-family="Segoe UI" font-size="30" font-weight="800" fill="#FFFFFF" text-anchor="middle">Soul Sacrifice</text>
+<text x="494.0" y="435.0" font-family="Segoe UI" font-size="30" font-weight="800" fill="#FFFFFF" text-anchor="middle">Delta</text>
+<rect x="663" y="210" width="284" height="394" rx="14" fill="url(#g4)"/>
+<text x="805.0" y="399.0" font-family="Segoe UI" font-size="30" font-weight="800" fill="#FFFFFF" text-anchor="middle">Pokémon</text>
+<text x="805.0" y="435.0" font-family="Segoe UI" font-size="30" font-weight="800" fill="#FFFFFF" text-anchor="middle">FireRed</text>
+<rect x="974" y="210" width="284" height="394" rx="14" fill="url(#g5)"/>
+<text x="1116.0" y="399.0" font-family="Segoe UI" font-size="30" font-weight="800" fill="#FFFFFF" text-anchor="middle">Zelda</text>
+<text x="1116.0" y="435.0" font-family="Segoe UI" font-size="30" font-weight="800" fill="#FFFFFF" text-anchor="middle">Twilight Princess</text>
+<rect x="0" y="1012" width="1920" height="68" fill="#000000" fill-opacity="0.35"/>
+<text x="41" y="1054.0" font-family="Segoe UI" font-size="22" fill="#8F98A0">A Download    B Back    HOME Menu</text>
+</svg>

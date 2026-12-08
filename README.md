@@ -1,0 +1,105 @@
+# Mist
+
+A controller-first, big-picture style game launcher for Android, built for the Retroid Pocket Flip 2.
+
+## Install
+
+```powershell
+adb install -r Mist.apk
+```
+
+Then, on the device:
+
+1. **Settings > ROMs folder > Choose ROMs folder**, pick your folder, and allow access. Mist can only read the folders you pick.
+2. Optional: **Settings > Usage access** lists recently used Android apps on Home.
+3. Optional: **Settings > Default home app** makes Mist your launcher.
+
+## Controls
+
+| Button | Action |
+|---|---|
+| D-pad / left stick | Move |
+| A / B | Select / back (swappable in Settings) |
+| Home | Show or hide the section menu (Home, Library, Discord, Store, Settings) |
+| L1 / R1 / L2 / R2 | Previous / next library category tab |
+| X | Cycle library sort |
+| Y | Options for the highlighted game |
+| Start | Library menu (Settings elsewhere) |
+| Select | Search the library |
+
+The section menu is hidden until you press Home. For the system Home button to reach it, set Mist as your default
+home app (**Settings > Default home app**). The controller's Guide/Mode button and a swipe in from the left edge also open it.
+
+## Library
+
+ROMs are sorted into platforms by folder name (`roms/gba`, `roms/ps2`, ...), then by file extension.
+Platforms (name, label, color, extensions, folder names, emulator, order), collections and individual
+games (title, platform, artwork, emulator, favorite, hidden) are all editable. Platform tabs use each console's brand
+color and logo-inspired lettering (system fonts, not the official logos). Color, wordmark and font style are editable
+per platform, with a reset to brand style (**Start > Platform-colored tabs** turns the colors off).
+
+Box art is picked up from `covers`, `boxart`, `images` or `media/covers` beside the ROMs, matched by file name.
+
+## Artwork (SteamGridDB)
+
+1. Get a free API key from your SteamGridDB account and save it under **Settings > API key**.
+2. **Settings > Scrape whole library** fills in missing covers, hero backgrounds and icons, or replaces them all.
+3. Per game, **Y > Artwork** lets you change the search name, pick the matched game, and choose each image.
+   Automatic matching takes the first search result, so check titles that share a name.
+
+The API key is stored in Mist's private app data.
+
+## Emulators
+
+Each platform has a default emulator, changeable per platform or per game.
+
+- Pokémon GB, GBC, GBA and DS games can open in PokeDaisy: per game with **Y > Always open with PokeDaisy**, or for
+  every title containing "Pokemon" in **Settings**. ROM hacks without that word need the per-game option.
+- RetroArch needs the matching core downloaded inside RetroArch, and its own storage access.
+- Standalone emulators receive access to the single ROM file. Multi-file games (`.cue` + `.bin`, `.m3u`)
+  may also need the folder added inside the emulator.
+
+## Build
+
+Needs JDK 17 and the Android SDK (platform 34, build-tools 34.0.0); set `sdk.dir` in `local.properties`.
+
+```powershell
+.\gradlew.bat assembleRelease
+```
+
+The APK lands in `app\build\outputs\apk\release`. It is signed with the local debug key, which is fine for
+sideloading but not for store distribution.
+
+If Gradle fails with `Unable to establish loopback connection` on Windows, point Java's socket directory at a
+path that does not exist, so it falls back to TCP:
+
+```powershell
+$env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=C:\no-such-dir"
+```
+
+## Store (RomM)
+
+The Store section browses your own [RomM](https://romm.app) server, laid out like a storefront: a banner for the
+highlighted game, then pages for **Recently added**, **Platforms** and **Collections** (Down moves between them).
+Artwork comes from the server. A platform or collection opens a grid of its games; B steps back out. Choose **Connect to RomM**, enter the server
+address, username and password, then pick a platform and a game. Downloads are saved into your ROM folder under a
+folder named after the platform, and Mist rescans so the game appears in Library. Passwords are kept in Mist's private
+app storage on the device.
+
+## Discord
+
+The Discord section can run Discord's web app inside Mist (**Chat here**, B returns), or open the Discord app.
+Android does not allow embedding another app's own window, so the embedded view is the web version.
+
+## Library tabs
+
+Android games sit under **Android**; every other installed app sits under **Apps**. Games with SteamGridDB artwork
+show their logo on Home; run Settings, Scrape whole library, Fill in missing to fetch logos.
+
+## Side panel (optional, needs root and LSPosed)
+
+The APK is also an LSPosed module: swipe in from the upper right edge, or hold Select and press R3, for quick
+settings and notifications. The module also hides the system status bar. Enable **Mist** in the LSPosed/Vector manager with **System UI** and **System
+Framework** in scope, then reboot. Reboot again after installing a new Mist build to load panel changes.
+Disable the older "Flip2 Side Quick Settings" module so only one panel runs. Built against firmware
+`RPFlip2_V1.0.0.130`; the code is in `app/src/main/java/com/mist/launcher/sidepanel`.

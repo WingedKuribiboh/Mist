@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="overlay_service_description">Shows the Mist menu over other apps when you press the controller\'s Back or Home button. It only watches that one button and which app is in front; it does not read screen contents.</string>
+    <string name="overlay_service_label">Mist menu</string>
+</resources>

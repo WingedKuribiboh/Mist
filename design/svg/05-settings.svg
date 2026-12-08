@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080"><defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B2838" stop-opacity="1"/><stop offset="1" stop-color="#0E141B" stop-opacity="1"/></linearGradient></defs>
+<rect x="0" y="0" width="1920" height="1080" fill="url(#g1)"/>
+<text x="43" y="58.0" font-family="Segoe UI" font-size="28" font-weight="700" fill="#E8EEF3" letter-spacing="4">SETTINGS</text>
+<rect x="1635" y="18" width="244" height="60" rx="30" fill="#000000" fill-opacity="0.6"/>
+<text x="1757" y="57.0" font-family="Segoe UI" font-size="26" font-weight="500" fill="#FFFFFF" text-anchor="middle">100%   11:45 AM</text>
+<text x="41" y="158.0" font-family="Segoe UI" font-size="28" font-weight="600" fill="#66C0F4" letter-spacing="1">Home screen</text>
+<rect x="0" y="146" width="1920" height="180" rx="60" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="5" y="157" width="1910" height="158" rx="49" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="16" y="168" width="1888" height="136" rx="38" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="27" y="179" width="1866" height="114" rx="27" fill="#1A9FFF" fill-opacity="0.09"/>
+<rect x="36" y="188" width="1848" height="96" rx="18" fill="none" stroke="#66C0F4" stroke-width="4"/>
+<rect x="41" y="190" width="1838" height="92" rx="16" fill="#1A9FFF"/>
+<text x="73" y="248.0" font-family="Segoe UI" font-size="32" fill="#E8EEF3">Recents filter</text>
+<text x="1846" y="248.0" font-family="Segoe UI" font-size="29" fill="#E8EEF3" text-anchor="end" fill-opacity="0.7">Everything</text>
+<rect x="41" y="293" width="1838" height="92" rx="16" fill="#23303F"/>
+<text x="73" y="351.0" font-family="Segoe UI" font-size="32" fill="#E8EEF3">Show emulators in recents</text>
+<text x="1846" y="351.0" font-family="Segoe UI" font-size="29" fill="#E8EEF3" text-anchor="end" fill-opacity="0.7">Off</text>
+<rect x="41" y="396" width="1838" height="92" rx="16" fill="#23303F"/>
+<text x="73" y="454.0" font-family="Segoe UI" font-size="32" fill="#E8EEF3">Recents go back</text>
+<text x="1846" y="454.0" font-family="Segoe UI" font-size="29" fill="#E8EEF3" text-anchor="end" fill-opacity="0.7">30 days</text>
+<rect x="41" y="499" width="1838" height="92" rx="16" fill="#23303F"/>
+<text x="73" y="557.0" font-family="Segoe UI" font-size="32" fill="#E8EEF3">Maximum recents</text>
+<text x="1846" y="557.0" font-family="Segoe UI" font-size="29" fill="#E8EEF3" text-anchor="end" fill-opacity="0.7">20</text>
+<rect x="41" y="602" width="1838" height="92" rx="16" fill="#23303F"/>
+<text x="73" y="660.0" font-family="Segoe UI" font-size="32" fill="#E8EEF3">Recently added row</text>
+<text x="1846" y="660.0" font-family="Segoe UI" font-size="29" fill="#E8EEF3" text-anchor="end" fill-opacity="0.7">On</text>
+<rect x="41" y="705" width="1838" height="92" rx="16" fill="#23303F"/>
+<text x="73" y="763.0" font-family="Segoe UI" font-size="32" fill="#E8EEF3">Favorites row</text>
+<text x="1846" y="763.0" font-family="Segoe UI" font-size="29" fill="#E8EEF3" text-anchor="end" fill-opacity="0.7">On</text>
+<rect x="41" y="808" width="1838" height="92" rx="16" fill="#23303F"/>
+<text x="73" y="866.0" font-family="Segoe UI" font-size="32" fill="#E8EEF3">Hidden items</text>
+<text x="1846" y="866.0" font-family="Segoe UI" font-size="29" fill="#E8EEF3" text-anchor="end" fill-opacity="0.7">11</text>
+<text x="41" y="958.0" font-family="Segoe UI" font-size="28" font-weight="600" fill="#66C0F4" letter-spacing="1">Library</text>
+<rect x="0" y="1012" width="1920" height="68" fill="#000000" fill-opacity="0.35"/>
+<text x="41" y="1054.0" font-family="Segoe UI" font-size="22" fill="#8F98A0">A Select    B Back    HOME Menu</text>
+</svg>

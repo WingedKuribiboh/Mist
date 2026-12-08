@@ -1,0 +1,196 @@
+package com.mist.launcher
+
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.mist.launcher.ui.AppRoot
+import com.mist.launcher.ui.cycleSort
+import com.mist.launcher.ui.downloadsMenu
+import com.mist.launcher.ui.libraryMenu
+import com.mist.launcher.ui.searchLibrary
+
+class MainActivity : ComponentActivity() {
+    private val vm: MainViewModel by viewModels()
+    private var leftTriggerHeld = false
+    private var rightTriggerHeld = false
+    private var lastTrigger = 0L
+
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.onFolderPicked(uri)
+    }
+    private val gnFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.onGnFolderPicked(uri)
+    }
+    private val imagePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.onImagePicked(uri)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() = vm.back()
+            },
+        )
+        vm.openFolderPicker = { runCatching { folderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
+        vm.openGnFolderPicker = { runCatching { gnFolderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
+        vm.openImagePicker = { runCatching { imagePicker.launch(arrayOf("image/*")) }.onFailure { vm.toast("No file picker available.") } }
+        // Asked once, the first time a download starts, so the progress notification can show.
+        val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        vm.requestNotifications = {
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        setContent { AppRoot(vm) }
+        openRequestedSection(intent)
+    }
+
+    /** Coming back from another app, Home starts again from the far left. */
+    override fun onRestart() {
+        super.onRestart()
+        if (vm.section == Section.HOME) vm.resetHome()
+        // New installs in GameNative show up when you come back.
+        vm.syncGameNative(quiet = true)
+    }
+
+    /** The overlay menu asks for a section by name. */
+    private fun openRequestedSection(intent: Intent?): Boolean {
+        val section = intent?.getStringExtra(EXTRA_SECTION)?.let { name -> Section.entries.firstOrNull { it.name == name } } ?: return false
+        intent.removeExtra(EXTRA_SECTION)
+        vm.closeOverlays()
+        vm.go(section)
+        return true
+    }
+
+    companion object {
+        const val EXTRA_SECTION = "mist.section"
+    }
+
+    /** Pressing the system Home button while Mist is the launcher returns to its Home section. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (openRequestedSection(intent)) return
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                // Home pressed while Mist is already showing: that is the menu button.
+                vm.toggleSidebar()
+            } else {
+                vm.closeOverlays()
+                vm.go(Section.HOME)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideSystemBars()
+        vm.refresh()
+        com.mist.launcher.sidepanel.Ambient.setVisible(true)
+    }
+
+    override fun onPause() {
+        com.mist.launcher.sidepanel.Ambient.setVisible(false)
+        vm.flush()
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    // The d-pad and left stick are turned into focus movement by Android itself.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val swap = vm.data.settings.swapAB
+        val confirm = if (swap) KeyEvent.KEYCODE_BUTTON_B else KeyEvent.KEYCODE_BUTTON_A
+        val cancel = if (swap) KeyEvent.KEYCODE_BUTTON_A else KeyEvent.KEYCODE_BUTTON_B
+        val released = event.action == KeyEvent.ACTION_UP && !event.isCanceled
+        val firstDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        val free = vm.overlays.isEmpty() && !vm.sidebarOpen
+        when (event.keyCode) {
+            confirm -> return super.dispatchKeyEvent(
+                KeyEvent(
+                    event.downTime, event.eventTime, event.action, KeyEvent.KEYCODE_DPAD_CENTER,
+                    event.repeatCount, event.metaState, event.deviceId, event.scanCode, event.flags, event.source,
+                ),
+            )
+            cancel -> if (released) vm.back()
+            // The Flip 2's Home button reaches apps as a Back key from the controller, so it is the menu
+            // button here. Back from anywhere else (system navigation) keeps its normal meaning.
+            KeyEvent.KEYCODE_BACK -> {
+                if (!event.isFromSource(InputDevice.SOURCE_GAMEPAD)) return super.dispatchKeyEvent(event)
+                if (released) if (vm.overlays.isEmpty()) vm.toggleSidebar() else vm.pop()
+            }
+            KeyEvent.KEYCODE_BUTTON_MODE -> if (released && vm.overlays.isEmpty()) vm.toggleSidebar()
+            KeyEvent.KEYCODE_BUTTON_L1 -> if (event.action == KeyEvent.ACTION_DOWN) trigger(-1)
+            KeyEvent.KEYCODE_BUTTON_R1 -> if (event.action == KeyEvent.ACTION_DOWN) trigger(1)
+            KeyEvent.KEYCODE_BUTTON_L2 -> if (firstDown) letter(-1)
+            KeyEvent.KEYCODE_BUTTON_R2 -> if (firstDown) letter(1)
+            KeyEvent.KEYCODE_BUTTON_Y -> if (released && free) vm.focusedOptions?.invoke()
+            KeyEvent.KEYCODE_BUTTON_X -> if (released && free && vm.section == Section.LIBRARY) cycleSort(vm)
+            KeyEvent.KEYCODE_BUTTON_START -> if (released && free) {
+                if (vm.section == Section.LIBRARY) libraryMenu(vm) else vm.go(Section.SETTINGS)
+            }
+            KeyEvent.KEYCODE_BUTTON_SELECT -> if (released && free) {
+                if (vm.section == Section.LIBRARY) searchLibrary(vm) else if (vm.downloads.isNotEmpty()) downloadsMenu(vm)
+            }
+            else -> return super.dispatchKeyEvent(event)
+        }
+        return true
+    }
+
+    /** Some controllers report triggers only as analog axes, others also as keys. */
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.action == MotionEvent.ACTION_MOVE) {
+            val left = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
+            val right = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
+            if (left > 0.6f && !leftTriggerHeld) letter(-1)
+            if (right > 0.6f && !rightTriggerHeld) letter(1)
+            leftTriggerHeld = left > 0.3f
+            rightTriggerHeld = right > 0.3f
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    /** L2 and R2: skip to the previous or next letter in the list on screen. */
+    private fun letter(step: Int) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastTrigger < 150) return
+        lastTrigger = now
+        if (vm.overlays.isEmpty() && !vm.sidebarOpen) vm.letterJump?.invoke(step)
+    }
+
+    private fun trigger(step: Int) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastTrigger < 200) return
+        lastTrigger = now
+        if (vm.overlays.isEmpty() && !vm.sidebarOpen && vm.section == Section.LIBRARY) {
+            com.mist.launcher.sidepanel.Cues.step()
+            vm.cycleTab(step)
+        }
+    }
+}

@@ -1,0 +1,361 @@
+package com.mist.launcher.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import com.mist.launcher.MainViewModel
+import com.mist.launcher.formatSpeed
+import com.mist.launcher.Tab
+import com.mist.launcher.data.DefaultPlatforms
+import com.mist.launcher.data.Emulators
+import com.mist.launcher.data.LogoFont
+import com.mist.launcher.data.RomScanner
+import com.mist.launcher.data.SortMode
+import com.mist.launcher.data.splitList
+
+private fun onOff(v: Boolean) = if (v) "On" else "Off"
+
+/** A dropdown: lists every choice with a tick on the current one, instead of cycling through them. */
+fun <T> choiceMenu(vm: MainViewModel, title: String, options: List<Pair<String, T>>, current: () -> T, pick: (T) -> Unit) =
+    vm.push(
+        Overlay.Menu({ title }) {
+            options.map { (label, value) -> Entry(label, if (value == current()) "✓" else "") { vm.pop(); pick(value) } }
+        }.also { menu -> menu.index = options.indexOfFirst { it.second == current() }.coerceAtLeast(0) },
+    )
+
+fun homeFilterMenu(vm: MainViewModel) = choiceMenu(
+    vm, "Show on Home", com.mist.launcher.data.HomeFilter.entries.map { it.label to it }, { vm.data.settings.homeFilter },
+) { f -> vm.settings { copy(homeFilter = f) } }
+
+private fun <T> List<T>.next(current: T) = this[(indexOf(current) + 1) % size]
+
+// ---- a single game ----
+
+fun gameMenu(vm: MainViewModel, id: String) {
+    vm.push(
+        Overlay.Menu({ vm.item(id)?.title ?: "Game" }) {
+            val item = vm.item(id) ?: return@Menu listOf(Entry("Close") { vm.closeOverlays() })
+            val meta = item.meta
+            buildList {
+                add(Entry("Play") { vm.closeOverlays(); vm.play(item) })
+                add(Entry("Favorite", onOff(meta.favorite)) { vm.editMeta(id) { copy(favorite = !favorite) } })
+                add(Entry("Collections", "${vm.data.collections.count { id in it.items }}") { membershipMenu(vm, id) })
+                add(Entry("Rename", item.title) {
+                    vm.prompt("Title (blank resets)", item.title) { t -> vm.editMeta(id) { copy(title = t.ifEmpty { null }) } }
+                })
+                add(Entry("Platform", item.platform.name) {
+                    platformPicker(vm, "Move to platform") { p -> vm.editMeta(id) { copy(platformId = p) } }
+                })
+                add(Entry("Artwork", meta.sgdbName ?: "") { artworkMenu(vm, id) })
+                if (item.rom != null) {
+                    add(Entry("Emulator", meta.launch?.let { Emulators.describe(it, vm::appLabel) } ?: "Platform default") {
+                        emulatorPicker(vm, "Emulator for this game", "Platform default") { s -> vm.editMeta(id) { copy(launch = s) } }
+                    })
+                }
+                add(Entry("Hide from Home", onOff(meta.hiddenFromHome)) { vm.editMeta(id) { copy(hiddenFromHome = !hiddenFromHome) } })
+                add(Entry("Hide everywhere", onOff(meta.hidden)) { vm.editMeta(id) { copy(hidden = !hidden) } })
+                if (item.gn != null) {
+                    add(Entry("Remove from Mist") {
+                        vm.confirm("Remove ${item.title} from Mist? Nothing is deleted in GameNative or Steam.", "Remove") {
+                            vm.closeOverlays()
+                            vm.removeGnGame(item.gn)
+                        }
+                    })
+                }
+                if (item.pkg != null) {
+                    add(Entry("App info") {
+                        vm.closeOverlays()
+                        val uri = Uri.parse("package:${item.pkg}")
+                        vm.start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))?.let(vm::toast)
+                    })
+                }
+                add(Entry("Close") { vm.closeOverlays() })
+            }
+        },
+    )
+}
+
+private fun membershipMenu(vm: MainViewModel, id: String) = vm.menu("Collections") {
+    vm.data.collections.map { c ->
+        Entry(c.name, if (id in c.items) "✓" else "") {
+            vm.editCollection(c.id) { it.copy(items = if (id in it.items) it.items - id else it.items + id) }
+        }
+    } + Entry("+ New collection") {
+        vm.prompt("Collection name") { if (it.isNotEmpty()) vm.createCollection(it, id) }
+    } + Entry("Done") { vm.pop() }
+}
+
+private fun platformPicker(vm: MainViewModel, title: String, pick: (String) -> Unit) = vm.menu(title) {
+    vm.data.platforms.map { p -> Entry(p.name, p.short) { vm.pop(); pick(p.id) } }
+}
+
+private fun emulatorPicker(vm: MainViewModel, title: String, defaultLabel: String?, pick: (String?) -> Unit) = vm.menu(title) {
+    buildList {
+        if (defaultLabel != null) add(Entry(defaultLabel) { vm.pop(); pick(null) })
+        Emulators.standalone.forEach { e ->
+            add(Entry(e.name, if (vm.appLabel(e.pkg) != null) "Installed" else "") { vm.pop(); pick("emu:${e.id}") })
+        }
+        add(Entry("RetroArch core…") {
+            vm.pop()
+            vm.menu("RetroArch core") {
+                Emulators.commonCores.map { core -> Entry(core) { vm.pop(); pick("ra:$core") } } +
+                    Entry("Type a core name…") {
+                        vm.pop()
+                        vm.prompt("Core name, e.g. snes9x") { if (it.isNotEmpty()) pick("ra:$it") }
+                    }
+            }
+        })
+        add(Entry("Another app…") {
+            vm.pop()
+            vm.menu("Open ROMs with") {
+                vm.apps.sortedBy { it.label.lowercase() }.map { a -> Entry(a.label) { vm.pop(); pick("view:${a.pkg}") } }
+            }
+        })
+    }
+}
+
+// ---- library ----
+
+private fun nextSort(vm: MainViewModel) = vm.settings { copy(sort = SortMode.entries.next(sort)) }
+
+fun cycleSort(vm: MainViewModel) {
+    nextSort(vm)
+    vm.focusedKey = null
+    vm.requestFocus()
+}
+
+fun searchLibrary(vm: MainViewModel) = vm.prompt("Search library", vm.search) {
+    vm.search = it
+    vm.focusedKey = null
+    vm.requestFocus()
+}
+
+/** Adds a game that lives in GameNative: asks for a name, where GameNative keeps it, then its id or file. */
+/** The download queue: what is running with its speed, what is waiting, and what has finished. */
+fun downloadsMenu(vm: MainViewModel) {
+    vm.menu("Downloads") {
+        val list = vm.downloads.toList()
+        val active = list.firstOrNull { it.state == MainViewModel.Download.State.ACTIVE }
+        buildList {
+            if (list.isEmpty()) add(Entry("Nothing in the queue") { vm.pop() })
+            list.forEach { d ->
+                val value = when (d.state) {
+                    MainViewModel.Download.State.ACTIVE -> (if (d.percent >= 0) "${d.percent}%  " else "") + formatSpeed(d.speed)
+                    MainViewModel.Download.State.QUEUED -> "Waiting"
+                    MainViewModel.Download.State.DONE -> "Done"
+                    MainViewModel.Download.State.FAILED -> d.error.ifEmpty { "Failed" }
+                }
+                add(Entry(d.game.name, value) {
+                    val running = d.state == MainViewModel.Download.State.ACTIVE || d.state == MainViewModel.Download.State.QUEUED
+                    vm.menu(d.game.name) {
+                        listOf(
+                            Entry("Back") { vm.pop() },
+                            Entry(if (running) "Cancel download" else "Remove from list") {
+                                vm.pop()
+                                vm.cancelDownload(d)
+                            },
+                        )
+                    }
+                })
+            }
+            if (list.any { it.state == MainViewModel.Download.State.DONE || it.state == MainViewModel.Download.State.FAILED }) {
+                add(Entry("Clear finished") { vm.clearFinishedDownloads() })
+            }
+            if (active != null) add(Entry("Total speed", formatSpeed(active.speed)) {})
+        }
+    }
+}
+
+fun addGnFlow(vm: MainViewModel) = vm.prompt("Game name") { name ->
+    if (name.isNotBlank()) {
+        choiceMenu(
+            vm, "Where does GameNative list it?",
+            listOf("Custom game" to "CUSTOM_GAME", "Steam" to "STEAM", "GOG" to "GOG", "Epic" to "EPIC"), { "CUSTOM_GAME" },
+        ) { source ->
+            vm.prompt("GameNative id (a number), or the game's .exe path as GameNative has it") { ref -> vm.addGnGame(name.trim(), source, ref.trim()) }
+        }
+    }
+}
+
+fun libraryMenu(vm: MainViewModel) = vm.menu("Library") {
+    val s = vm.data.settings
+    val tab = vm.currentTab
+    buildList {
+        add(Entry("Sort by", s.sort.label) {
+            choiceMenu(vm, "Sort by", SortMode.entries.map { it.label to it }, { vm.data.settings.sort }) { m -> vm.settings { copy(sort = m) } }
+        })
+        add(Entry("Reverse order", onOff(s.sortReversed)) { vm.settings { copy(sortReversed = !sortReversed) } })
+        add(Entry("Search", vm.search) { vm.closeOverlays(); searchLibrary(vm) })
+        add(Entry("+ New collection") {
+            vm.prompt("Collection name") { if (it.isNotEmpty()) vm.tabKey = "c:" + vm.createCollection(it) }
+        })
+        if (tab is Tab.Collection) add(Entry("Edit this collection") { collectionMenu(vm, tab.id) })
+        if (tab is Tab.OfPlatform) add(Entry("Edit this platform") { platformMenu(vm, tab.id) })
+        add(Entry("+ GameNative game") { addGnFlow(vm) })
+        add(Entry("Manage collections") { collectionsMenu(vm) })
+        add(Entry("Manage platforms") { platformsMenu(vm) })
+        add(Entry("ROM folders") { romFoldersMenu(vm) })
+        add(Entry("Rescan ROMs") { vm.closeOverlays(); vm.rescan() })
+        add(Entry("Show or hide pills", "${vm.allTabs.size - vm.tabs.size} hidden") { tabsMenu(vm) })
+        add(Entry("Platform-colored tabs", onOff(s.coloredTabs)) { vm.settings { copy(coloredTabs = !coloredTabs) } })
+        add(Entry("Scrape artwork", vm.artStatus ?: "") { scrapeMenu(vm) })
+        add(Entry("Show hidden", onOff(s.showHidden)) { vm.settings { copy(showHidden = !showHidden) } })
+        add(Entry("Close") { vm.closeOverlays() })
+    }
+}
+
+/** Every Library pill with whether it is on show; A flips it. */
+fun tabsMenu(vm: MainViewModel) = vm.menu("Library pills") {
+    vm.allTabs.map { t ->
+        Entry(t.label, if (t.key in vm.data.settings.hiddenTabs) "Hidden" else "Shown") { vm.toggleTabHidden(t.key) }
+    } + Entry("Back") { vm.pop() }
+}
+
+fun collectionsMenu(vm: MainViewModel) = vm.menu("Collections") {
+    vm.data.collections.map { c -> Entry(c.name, "${c.items.size} games") { collectionMenu(vm, c.id) } } +
+        Entry("+ New collection") { vm.prompt("Collection name") { if (it.isNotEmpty()) vm.createCollection(it) } } +
+        Entry("Back") { vm.pop() }
+}
+
+fun collectionMenu(vm: MainViewModel, id: String) {
+    fun current() = vm.data.collections.firstOrNull { it.id == id }
+    vm.push(
+        Overlay.Menu({ current()?.name ?: "Collection" }) {
+            val c = current() ?: return@Menu listOf(Entry("Back") { vm.pop() })
+            listOf(
+                Entry("Rename", c.name) {
+                    vm.prompt("Collection name", c.name) { n -> if (n.isNotEmpty()) vm.editCollection(id) { it.copy(name = n) } }
+                },
+                Entry("Add or remove games", "${c.items.size}") { collectionGames(vm, id) },
+                Entry("Move earlier") { vm.moveCollection(id, -1) },
+                Entry("Move later") { vm.moveCollection(id, 1) },
+                Entry("Delete collection") {
+                    vm.confirm("Delete \"${c.name}\"? Games stay in your library.", "Delete") {
+                        vm.pop()
+                        vm.deleteCollection(id)
+                    }
+                },
+                Entry("Back") { vm.pop() },
+            )
+        },
+    )
+}
+
+private fun collectionGames(vm: MainViewModel, id: String) = vm.menu("Games in collection") {
+    val c = vm.data.collections.firstOrNull { it.id == id }
+    listOf(Entry("Done") { vm.pop() }) + vm.collectionChoices().map { item ->
+        val member = c != null && item.id in c.items
+        Entry(item.title, (if (member) "✓ " else "") + item.platform.short) {
+            vm.editCollection(id) { it.copy(items = if (item.id in it.items) it.items - item.id else it.items + item.id) }
+        }
+    }
+}
+
+fun platformsMenu(vm: MainViewModel) = vm.menu("Platforms") {
+    vm.data.platforms.map { p -> Entry(p.name, if (p.hidden) "Hidden" else p.short) { platformMenu(vm, p.id) } } +
+        Entry("+ New platform") { vm.prompt("Platform name") { if (it.isNotEmpty()) platformMenu(vm, vm.createPlatform(it)) } } +
+        Entry("Restore deleted defaults") { vm.restoreDefaultPlatforms() } +
+        Entry("Back") { vm.pop() }
+}
+
+private val tileColors = listOf(
+    0xFFC0392B, 0xFFD35400, 0xFFB9770E, 0xFF6B8E23, 0xFF1E8449, 0xFF16A085,
+    0xFF2E86C1, 0xFF1F4E9A, 0xFF4B3F9E, 0xFF7D5BA6, 0xFFAF7AC5, 0xFF566573,
+)
+private val colorNames = listOf(
+    "Red", "Orange", "Amber", "Olive", "Green", "Teal", "Blue", "Navy", "Indigo", "Purple", "Lilac", "Slate",
+)
+
+fun platformMenu(vm: MainViewModel, id: String) {
+    fun current() = vm.data.platforms.firstOrNull { it.id == id }
+    vm.push(
+        Overlay.Menu({ current()?.name ?: "Platform" }) {
+            val p = current() ?: return@Menu listOf(Entry("Back") { vm.pop() })
+            buildList {
+                add(Entry("Name", p.name) {
+                    vm.prompt("Platform name", p.name) { v -> if (v.isNotEmpty()) vm.editPlatform(id) { copy(name = v) } }
+                })
+                add(Entry("Short label", p.short) {
+                    vm.prompt("Short label", p.short) { v -> if (v.isNotEmpty()) vm.editPlatform(id) { copy(short = v.take(6)) } }
+                })
+                val brand = DefaultPlatforms.firstOrNull { it.id == id }
+                val palette = listOfNotNull(brand?.color) + tileColors
+                add(Entry("Color", if (p.color == brand?.color) "Brand" else colorNames.getOrElse(tileColors.indexOf(p.color)) { "Custom" }) {
+                    val labelled = palette.mapIndexed { i, c ->
+                        (if (brand != null && i == 0) "Brand" else colorNames[tileColors.indexOf(c).coerceAtLeast(0)]) to c
+                    }
+                    choiceMenu(vm, "Color", labelled, { current()?.color ?: p.color }) { c -> vm.editPlatform(id) { copy(color = c) } }
+                })
+                add(Entry("Wordmark", p.display) {
+                    vm.prompt("Logo-style name", p.display) { v -> if (v.isNotEmpty()) vm.editPlatform(id) { copy(wordmark = v) } }
+                })
+                add(Entry("Font style", LogoFont.of(p.font).label) {
+                    choiceMenu(vm, "Font style", LogoFont.entries.map { it.label to it.key }, { current()?.font ?: p.font }) { k ->
+                        vm.editPlatform(id) { copy(font = k) }
+                    }
+                })
+                if (brand != null && (p.color != brand.color || p.wordmark != brand.wordmark || p.font != brand.font)) {
+                    add(Entry("Reset to brand style") {
+                        vm.editPlatform(id) { copy(color = brand.color, wordmark = brand.wordmark, font = brand.font) }
+                    })
+                }
+                if (!p.builtIn) {
+                    add(Entry("File extensions", p.extensions.joinToString(" ")) {
+                        vm.prompt("Extensions, space separated", p.extensions.joinToString(" ")) { v ->
+                            vm.editPlatform(id) { copy(extensions = splitList(v)) }
+                        }
+                    })
+                    add(Entry("Folder names", p.folders.joinToString(" ")) {
+                        vm.prompt("Folder names, space separated", p.folders.joinToString(" ")) { v ->
+                            val names = splitList(v).map { f -> f.filter { it.isLetterOrDigit() } }
+                            vm.editPlatform(id) { copy(folders = names) }
+                        }
+                    })
+                    val first = p.launch.split(',').first()
+                    add(Entry("Emulator", if (first.isEmpty()) "None" else Emulators.describe(first, vm::appLabel)) {
+                        emulatorPicker(vm, "Emulator for ${p.name}", null) { s -> if (s != null) vm.editPlatform(id) { copy(launch = s) } }
+                    })
+                    val default = DefaultPlatforms.firstOrNull { it.id == id }
+                    if (default != null && default.launch != p.launch) {
+                        add(Entry("Reset emulator to automatic") { vm.editPlatform(id) { copy(launch = default.launch) } })
+                    }
+                }
+                add(Entry("Hidden in library", onOff(p.hidden)) { vm.editPlatform(id) { copy(hidden = !hidden) } })
+                add(Entry("Move earlier") { vm.movePlatform(id, -1) })
+                add(Entry("Move later") { vm.movePlatform(id, 1) })
+                if (!p.builtIn) {
+                    add(Entry("Delete platform") {
+                        vm.confirm("Delete \"${p.name}\"? Its games move to Unsorted.", "Delete") {
+                            vm.pop()
+                            vm.deletePlatform(id)
+                        }
+                    })
+                    add(Entry("Rescan ROMs to apply") { vm.closeOverlays(); vm.rescan() })
+                }
+                add(Entry("Back") { vm.pop() })
+            }
+        },
+    )
+}
+
+// ---- folders ----
+
+fun romFoldersMenu(vm: MainViewModel) = vm.menu("ROM folders (Mist can only read these)") {
+    vm.data.romFolders.map { folder ->
+        Entry(RomScanner.folderLabel(folder), "Remove") {
+            vm.confirm("Remove this folder and give up access to it? No files are deleted.", "Remove") {
+                vm.removeRomFolder(folder)
+            }
+        }
+    } + Entry("+ Choose ROMs folder") { vm.openFolderPicker() } +
+        Entry("Rescan now") { vm.closeOverlays(); vm.rescan() } +
+        Entry("Back") { vm.pop() }
+}
+
+fun hiddenMenu(vm: MainViewModel) = vm.menu("Hidden items (select to unhide)") {
+    vm.hiddenItems().map { item ->
+        Entry(item.title, if (item.meta.hidden) "Everywhere" else "Home") {
+            vm.editMeta(item.id) { copy(hidden = false, hiddenFromHome = false) }
+        }
+    } + Entry("Back") { vm.pop() }
+}

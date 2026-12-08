@@ -1,0 +1,1109 @@
+package com.mist.launcher
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.mist.launcher.data.*
+import com.mist.launcher.ui.Overlay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+/** The Android app that plays Steam games. */
+fun formatSpeed(bytesPerSecond: Long): String = when {
+    bytesPerSecond <= 0 -> "—"
+    bytesPerSecond >= 1_048_576 -> "%.1f MB/s".format(bytesPerSecond / 1_048_576.0)
+    else -> "${bytesPerSecond / 1024} KB/s"
+}
+
+const val GAMENATIVE = "app.gamenative"
+
+enum class Section(val label: String) { HOME("Home"), LIBRARY("Library"), DISCORD("Discord"), STORE("Store"), SETTINGS("Settings") }
+
+data class Item(
+    val id: String,
+    val title: String,
+    val platform: Platform,
+    val meta: Meta,
+    val rom: Rom? = null,
+    val pkg: String? = null,
+    val isGame: Boolean = true,
+    val added: Long = 0,
+    val lastPlayed: Long = meta.lastPlayed,
+    /** Set for Steam games, which GameNative starts by app id. */
+    val gn: com.mist.launcher.data.SteamGame? = null,
+)
+
+sealed interface Tab {
+    val key: String
+    val label: String
+
+    data object All : Tab {
+        override val key = "all"
+        override val label = "All Games"
+    }
+
+    data object Favorites : Tab {
+        override val key = "fav"
+        override val label = "Favorites"
+    }
+
+    data class Collection(val id: String, override val label: String) : Tab {
+        override val key = "c:$id"
+    }
+
+    data class OfPlatform(val id: String, override val label: String) : Tab {
+        override val key = "p:$id"
+    }
+}
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val store = Store(app)
+    val context get() = getApplication<Application>()
+
+    var data by mutableStateOf(store.load())
+        private set
+    var apps by mutableStateOf(emptyList<InstalledApp>())
+        private set
+    private var usage by mutableStateOf(emptyMap<String, Long>())
+    var hasUsageAccess by mutableStateOf(false)
+        private set
+    var scanning by mutableStateOf(false)
+        private set
+
+    var section by mutableStateOf(Section.HOME)
+        private set
+    var tabKey by mutableStateOf(Tab.All.key)
+    var search by mutableStateOf("")
+
+    val overlays = mutableStateListOf<Overlay>()
+
+    /** Bumped whenever the screen should pull focus back to its remembered item. */
+    var focusTick by mutableIntStateOf(0)
+        private set
+    var focusedKey: String? = null
+
+    /** The focus request already carried out; a tile that scrolls back into view must not repeat it and pull focus away. */
+    var focusHandledTick = -1
+
+    /** Counts every time a screen item takes focus, so a delayed retry can tell whether focus has already moved on. */
+    var focusGains = 0
+    /** The colour behind the current page, when it has one of its own. */
+    var pageTint by mutableStateOf<androidx.compose.ui.graphics.Color?>(null)
+
+    /**
+     * Set by the Library. Parks focus out of sight before its tiles are replaced; otherwise Android hands
+     * focus to the first pill for a moment, which flashes.
+     */
+    var parkFocus: (() -> Unit)? = null
+
+    /** Set by the screen that has a long alphabetical list; L2 and R2 call it to skip to the previous or next letter. */
+    var letterJump: ((Int) -> Unit)? = null
+
+    /** What the Y button does for the item that currently has focus. */
+    var focusedOptions: (() -> Unit)? = null
+
+    private var saveJob: Job? = null
+
+    /** The game whose background art is on show. */
+    var highlightId by mutableStateOf<String?>(null)
+
+    /** Progress text while artwork is downloading, otherwise null. */
+    var artStatus by mutableStateOf<String?>(null)
+        private set
+    private var scrapeJob: Job? = null
+    private val artwork = ArtworkStore(app.filesDir)
+
+    fun update(change: (AppData) -> AppData) {
+        data = change(data)
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            delay(300)
+            val snapshot = data
+            withContext(Dispatchers.IO) { store.save(snapshot) }
+        }
+    }
+
+    fun flush() {
+        saveJob?.cancel()
+        store.save(data)
+    }
+
+    fun settings(change: Settings.() -> Settings) = update { it.copy(settings = it.settings.change()) }
+
+    fun refresh() {
+        hasUsageAccess = Apps.hasUsageAccess(context)
+        viewModelScope.launch {
+            val days = data.settings.homeDays
+            val (list, used) = withContext(Dispatchers.IO) { Apps.installed(context) to Apps.recentlyUsed(context, days) }
+            // On first load the recents may only appear now, so let the screen pick its default again.
+            if (apps.isEmpty()) focusedKey = null
+            apps = list
+            usage = used
+            requestFocus()
+        }
+    }
+
+    fun requestFocus() {
+        focusTick++
+    }
+
+    /** Set by the Store while it shows a platform, collection or search, so B steps out of it first. */
+    var storeBack: (() -> Boolean)? = null
+
+    /** True while Discord's web app is shown inside the Discord tab. */
+    var discordWeb by mutableStateOf(false)
+
+    /** Where the web client opens, and the page it is showing now (for pinning). */
+    var discordStart by mutableStateOf("https://discord.com/app")
+    var discordPage by mutableStateOf<com.mist.launcher.data.DiscordLink?>(null)
+
+    fun openDiscord(url: String = "https://discord.com/app") {
+        discordStart = url
+        discordPage = null
+        discordWeb = true
+    }
+
+    private fun sameLink(a: com.mist.launcher.data.DiscordLink, b: com.mist.launcher.data.DiscordLink) = a.url == b.url
+
+    /** Remembers a page the web client showed, newest first, without duplicating a pinned one. */
+    fun recordDiscord(link: com.mist.launcher.data.DiscordLink) {
+        discordPage = link
+        update { d -> d.copy(discordRecent = (listOf(link) + d.discordRecent.filterNot { sameLink(it, link) }).take(8)) }
+    }
+
+    fun isPinned(link: com.mist.launcher.data.DiscordLink) = data.discordPins.any { sameLink(it, link) }
+
+    fun togglePin(link: com.mist.launcher.data.DiscordLink) {
+        val pinned = isPinned(link)
+        update { d -> d.copy(discordPins = if (pinned) d.discordPins.filterNot { sameLink(it, link) } else d.discordPins + link) }
+        toast(if (pinned) "Unpinned ${link.name}" else "Pinned ${link.name}")
+    }
+
+    var sidebarOpen by mutableStateOf(false)
+        private set
+
+    fun openSidebar() {
+        if (overlays.isEmpty()) sidebarOpen = true
+    }
+
+    fun closeSidebar() {
+        sidebarOpen = false
+        requestFocus()
+    }
+
+    fun toggleSidebar() {
+        com.mist.launcher.ui.Sounds.play(if (sidebarOpen) com.mist.launcher.ui.Sounds.Cue.BACK else com.mist.launcher.ui.Sounds.Cue.OPEN)
+        if (sidebarOpen) closeSidebar() else openSidebar()
+    }
+
+    /** Bumped whenever Home should start again from its first tile. */
+    var homeResetTick by mutableIntStateOf(0)
+        private set
+
+    fun resetHome() {
+        homeResetTick++
+        focusedKey = null
+        highlightId = null
+        requestFocus()
+    }
+
+    fun go(target: Section) {
+        if (target == Section.HOME) resetHome()
+        // The Discord entry opens the Discord app itself; without it the web client opens in Mist.
+        if (target == Section.DISCORD) {
+            sidebarOpen = false
+            if (openPackage("com.discord") == null) return
+            focusedKey = null
+            focusedOptions = null
+            openDiscord()
+            section = Section.DISCORD
+            requestFocus()
+            return
+        }
+        sidebarOpen = false
+        if (target == section) {
+            requestFocus()
+            return
+        }
+        focusedKey = null
+        focusedOptions = null
+        discordWeb = false
+        steamWeb = false
+        section = target
+        requestFocus()
+    }
+
+    fun cycleSection(step: Int) {
+        val all = Section.entries
+        go(all[(section.ordinal + step + all.size) % all.size])
+    }
+
+    fun push(overlay: Overlay) {
+        com.mist.launcher.ui.Sounds.play(com.mist.launcher.ui.Sounds.Cue.OPEN)
+        overlays.add(overlay)
+    }
+
+    fun pop() {
+        overlays.removeLastOrNull()
+        if (overlays.isEmpty()) requestFocus()
+    }
+
+    fun closeOverlays() {
+        overlays.clear()
+        requestFocus()
+    }
+
+    fun back() {
+        if (overlays.isNotEmpty() || sidebarOpen || discordWeb || section != Section.HOME) com.mist.launcher.ui.Sounds.play(com.mist.launcher.ui.Sounds.Cue.BACK)
+        when {
+            overlays.isNotEmpty() -> pop()
+            sidebarOpen -> closeSidebar()
+            discordWeb -> { discordWeb = false; requestFocus() }
+            steamWeb -> { steamWeb = false; requestFocus() }
+            section == Section.STORE && storeBack?.invoke() == true -> {}
+            section == Section.LIBRARY && search.isNotEmpty() -> {
+                search = ""
+                requestFocus()
+            }
+            section != Section.HOME -> go(Section.HOME)
+        }
+    }
+
+    fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+
+    // ---- library ----
+
+    fun platform(id: String): Platform =
+        data.platforms.firstOrNull { it.id == id }
+            ?: data.platforms.first { it.id == PLATFORM_UNSORTED }
+
+    fun appLabel(pkg: String) = apps.firstOrNull { it.pkg == pkg }?.label
+
+    private val allItems by derivedStateOf {
+        val d = data
+        val roms = d.roms.map { rom ->
+            val id = "rom:${rom.uri}"
+            val meta = d.meta[id] ?: Meta()
+            Item(
+                id, meta.title ?: RomScanner.cleanTitle(rom.name), platform(meta.platformId ?: rom.platformId),
+                meta, rom = rom, added = rom.added,
+            )
+        }
+        val android = apps.map { app ->
+            val id = "app:${app.pkg}"
+            val meta = d.meta[id] ?: Meta()
+            Item(
+                id, meta.title ?: app.label, platform(meta.platformId ?: if (app.isGame) PLATFORM_ANDROID else PLATFORM_APPS), meta,
+                pkg = app.pkg, isGame = app.isGame || meta.platformId != null, added = app.installed,
+            )
+        }
+        val steam = d.steamGames.map { game ->
+            val id = gnItemId(game)
+            val meta = d.meta[id] ?: Meta()
+            Item(id, meta.title ?: game.name, platform(meta.platformId ?: PLATFORM_STEAM), meta, added = game.added, gn = game)
+        }
+        roms + android + steam
+    }
+
+    fun item(id: String) = allItems.firstOrNull { it.id == id }
+
+    private fun inLibrary(item: Item) =
+        item.rom != null || item.isGame || data.settings.libraryAllApps || item.meta.favorite ||
+            data.collections.any { item.id in it.items }
+
+    private val libraryItems by derivedStateOf {
+        allItems.filter { inLibrary(it) && (data.settings.showHidden || (!it.meta.hidden && !it.platform.hidden)) }
+    }
+
+    /** Everything that can be put in a collection, including apps not yet in the library. */
+    fun collectionChoices(): List<Item> =
+        allItems.filter { !it.meta.hidden }.sortedWith(compareBy({ !inLibrary(it) }, { it.title.lowercase() }))
+
+    /** Every Library pill, including ones the user has hidden. */
+    val allTabs: List<Tab>
+        get() {
+            val present = libraryItems.map { it.platform.id }.toSet()
+            return listOf(Tab.All, Tab.Favorites) +
+                data.collections.map { Tab.Collection(it.id, it.name) } +
+                data.platforms.filter { it.id in present }.map { Tab.OfPlatform(it.id, it.name) }
+        }
+
+    /** The pills on show: everything not hidden, and never an empty row. */
+    val tabs: List<Tab>
+        get() = allTabs.filter { it.key !in data.settings.hiddenTabs }.ifEmpty { listOf(Tab.All) }
+
+    fun toggleTabHidden(key: String) {
+        val hide = key !in data.settings.hiddenTabs
+        if (hide && tabs.size <= 1) {
+            toast("Keep at least one pill.")
+            return
+        }
+        // Landing on a pill that is about to vanish would leave nothing selected.
+        if (hide && tabKey == key) tabKey = tabs.first { it.key != key }.key
+        settings { copy(hiddenTabs = if (hide) hiddenTabs + key else hiddenTabs - key) }
+        toast(if (hide) "Pill hidden. Bring it back from START, Show or hide pills." else "Pill shown.")
+    }
+
+    val currentTab: Tab get() = tabs.firstOrNull { it.key == tabKey } ?: tabs.first()
+
+    fun cycleTab(step: Int) {
+        val all = tabs
+        val index = all.indexOfFirst { it.key == currentTab.key }
+        parkFocus?.invoke()
+        tabKey = all[(index + step + all.size) % all.size].key
+        focusedKey = null
+        focusedOptions = null
+        requestFocus()
+    }
+
+    fun shownItems(): List<Item> {
+        val tab = currentTab
+        val filtered = libraryItems.filter {
+            val inTab = when (tab) {
+                Tab.All -> true
+                Tab.Favorites -> it.meta.favorite
+                is Tab.Collection -> data.collections.any { c -> c.id == tab.id && it.id in c.items }
+                is Tab.OfPlatform -> it.platform.id == tab.id
+            }
+            inTab && (search.isEmpty() || it.title.contains(search, ignoreCase = true))
+        }
+        val byName = compareBy<Item> { it.title.lowercase() }
+        val order = data.platforms.map { it.id }
+        val comparator = when (data.settings.sort) {
+            SortMode.NAME -> byName
+            SortMode.PLATFORM -> compareBy<Item> { order.indexOf(it.platform.id) }.then(byName)
+            SortMode.RECENT -> compareByDescending<Item> { it.lastPlayed }.then(byName)
+            SortMode.MOST -> compareByDescending<Item> { it.meta.playCount }.then(byName)
+            SortMode.ADDED -> compareByDescending<Item> { it.added }.then(byName)
+        }
+        val sorted = filtered.sortedWith(comparator)
+        // Platform headings need each platform kept together, so reversing flips within the group order.
+        return if (data.settings.sortReversed) sorted.asReversed() else sorted
+    }
+
+    fun recents(): List<Item> {
+        val s = data.settings
+        val since = System.currentTimeMillis() - s.homeDays * 86_400_000L
+        return allItems.map { item ->
+            val used = item.pkg?.let { usage[it] } ?: 0L
+            if (used > item.lastPlayed) item.copy(lastPlayed = used) else item
+        }.filter {
+            val emulator = it.pkg != null && it.pkg in Emulators.allPackages
+            it.lastPlayed >= since && !it.meta.hidden && !it.meta.hiddenFromHome &&
+                (s.homeShowEmulators || !emulator) &&
+                when (s.homeFilter) {
+                    HomeFilter.ALL -> true
+                    HomeFilter.GAMES -> it.isGame || emulator
+                    HomeFilter.ROMS -> it.rom != null
+                    HomeFilter.APPS -> it.pkg != null
+                }
+        }.sortedByDescending { it.lastPlayed }.take(s.homeLimit)
+    }
+
+    fun favorites(): List<Item> =
+        libraryItems.filter { it.meta.favorite && !it.meta.hidden }.sortedBy { it.title.lowercase() }
+
+    /** Games added in the last 30 days that are not already in Recent. */
+    fun recentlyAdded(exclude: Set<String>): List<Item> {
+        val since = System.currentTimeMillis() - 30 * 86_400_000L
+        return libraryItems.filter {
+            (it.rom != null || it.isGame) && it.added >= since && it.id !in exclude && !it.meta.hiddenFromHome
+        }.sortedByDescending { it.added }.take(12)
+    }
+
+    fun hiddenItems(): List<Item> = allItems.filter { it.meta.hidden || it.meta.hiddenFromHome }
+
+    /** Adds a Steam game to the Library and fetches its artwork from Steam's own servers. */
+    fun addSteamGame(appId: Int, name: String, image: String? = null) {
+        if (data.steamGames.any { it.appId == appId }) {
+            toast("$name is already in your Library.")
+            return
+        }
+        update { it.copy(steamGames = it.steamGames + com.mist.launcher.data.SteamGame(appId, name, System.currentTimeMillis())) }
+        toast("Added $name to Steam.")
+        fetchSteamArt(appId, image)
+        if (!apps.any { it.pkg == GAMENATIVE }) toast("Install GameNative to play Steam games.")
+    }
+
+    /** Steam's own pictures for a game: tall cover, hero, logo and the wide capsule. */
+    private fun fetchSteamArt(appId: Int, image: String?) {
+        val id = "steam:$appId"
+        viewModelScope.launch {
+            val urls = mapOf(
+                SteamGridDb.Kind.GRID to com.mist.launcher.data.SteamStore.cover(appId),
+                SteamGridDb.Kind.HERO to com.mist.launcher.data.SteamStore.hero(appId),
+                SteamGridDb.Kind.LOGO to com.mist.launcher.data.SteamStore.logo(appId),
+                SteamGridDb.Kind.WIDE to (image ?: com.mist.launcher.data.SteamStore.wide(appId)),
+            )
+            for ((kind, url) in urls) {
+                // Older games lack some pictures; whatever is missing is simply skipped.
+                // A game without a tall cover falls back to its storefront picture.
+                val uri = runCatching { artwork.download(id, kind, url) }.getOrNull()
+                    ?: if (kind == SteamGridDb.Kind.GRID && image != null) runCatching { artwork.download(id, kind, image) }.getOrNull() else null
+                    ?: continue
+                editMeta(id) { withArt(kind, uri) }
+            }
+        }
+    }
+
+    // ---- GameNative's own library, read from the folder it exports markers to ----
+
+    var openGnFolderPicker: () -> Unit = {}
+
+    fun onGnFolderPicked(uri: Uri) {
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        settings { copy(gnFolder = uri.toString()) }
+        syncGameNative()
+    }
+
+    /**
+     * GameNative can export one small marker file per game into a folder ("<Title>.steam", ".gog", ".epic",
+     * ".amazon", holding the game's id). Reading that folder gives Mist GameNative's own games.
+     */
+    fun syncGameNative(quiet: Boolean = false) {
+        val folder = data.settings.gnFolder
+        if (folder.isEmpty()) {
+            if (!quiet) toast("Choose GameNative's export folder first.")
+            return
+        }
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) { runCatching { readGnMarkers(Uri.parse(folder)) }.getOrNull() }
+            if (found == null) {
+                if (!quiet) toast("Couldn't read that folder. Choose it again in Settings.")
+                return@launch
+            }
+            val have = data.steamGames.map { gnItemId(it) }.toSet()
+            val fresh = found.filter { gnItemId(it) !in have }
+            if (fresh.isNotEmpty()) {
+                update { it.copy(steamGames = it.steamGames + fresh) }
+                fresh.filter { it.source == "STEAM" }.forEach { fetchSteamArt(it.appId, null) }
+            }
+            if (!quiet || fresh.isNotEmpty()) toast(if (found.isEmpty()) "No GameNative games found: $gnSeen." else if (fresh.isEmpty()) "Nothing new from GameNative (${found.size} games there)." else "Added ${fresh.size} games from GameNative.")
+        }
+    }
+
+    /** What the last folder scan saw, shown when nothing usable was found. */
+    private var gnSeen = ""
+
+    private fun readGnMarkers(tree: Uri): List<com.mist.launcher.data.SteamGame>? {
+        val resolver = context.contentResolver
+                val kinds = listOf("steam" to "STEAM", "gog" to "GOG", "epic" to "EPIC", "amazon" to "AMAZON", "pcgame" to "CUSTOM_GAME")
+        val now = System.currentTimeMillis()
+        val out = mutableListOf<com.mist.launcher.data.SteamGame>()
+        val seen = mutableListOf<String>()
+        var failed = true
+        fun walk(docId: String, depth: Int) {
+            val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+            val cursor = resolver.query(
+                children,
+                arrayOf(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID, android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME, android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE),
+                null, null, null,
+            ) ?: return
+            failed = false
+            cursor.use {
+                while (it.moveToNext()) {
+                    val id = it.getString(0) ?: continue
+                    val name = it.getString(1) ?: continue
+                    if (it.getString(2) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (depth < 3) walk(id, depth + 1)
+                        continue
+                    }
+                    if (seen.size < 4) seen += name
+                    val ext = name.substringAfterLast('.', "").lowercase()
+                    val source = kinds.firstOrNull { (e, _) -> e == ext }?.second ?: continue
+                    val text = runCatching {
+                        resolver.openInputStream(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id))?.use { s -> s.readBytes().take(256).toByteArray().toString(Charsets.UTF_8) }
+                    }.getOrNull() ?: continue
+                    // The file holds the game's numeric id; take the first number in it.
+                    val appId = Regex("[0-9]+").find(text)?.value?.toLongOrNull()?.takeIf { n -> n in 1..Int.MAX_VALUE } ?: continue
+                    out += com.mist.launcher.data.SteamGame(appId.toInt(), name.dropLast(ext.length + 1), now, source)
+                }
+            }
+        }
+        walk(android.provider.DocumentsContract.getTreeDocumentId(tree), 0)
+        gnSeen = if (seen.isEmpty()) "the folder is empty" else "it holds ${seen.joinToString(", ")}"
+        return if (failed) null else out
+    }
+
+    /** Adds every game of a Steam library, then fetches the tall covers quietly in the background. */
+    fun addAllSteam(entries: List<com.mist.launcher.data.SteamStore.Entry>) {
+        val have = data.steamGames.map { it.appId }.toSet()
+        val fresh = entries.filter { it.appId !in have }
+        if (fresh.isEmpty()) {
+            toast("Everything is already in your Library.")
+            return
+        }
+        val now = System.currentTimeMillis()
+        update { d -> d.copy(steamGames = d.steamGames + fresh.map { com.mist.launcher.data.SteamGame(it.appId, it.name, now) }) }
+        toast("Added ${fresh.size} Steam games. Artwork is on its way.")
+        viewModelScope.launch {
+            for (entry in fresh) {
+                val id = "steam:${entry.appId}"
+                val uri = runCatching { artwork.download(id, SteamGridDb.Kind.GRID, com.mist.launcher.data.SteamStore.cover(entry.appId)) }.getOrNull()
+                    ?: runCatching { artwork.download(id, SteamGridDb.Kind.GRID, entry.image) }.getOrNull()
+                if (uri != null) editMeta(id) { withArt(SteamGridDb.Kind.GRID, uri) }
+            }
+        }
+    }
+
+    /** Hands a game to GameNative, which starts it, or offers to install it first when it isn't on the device yet. */
+    fun openInGameNative(game: com.mist.launcher.data.SteamGame): String? {
+        val intent = Intent("app.gamenative.LAUNCH_GAME").setPackage(GAMENATIVE).putExtra("game_source", game.source)
+        if (game.appId > 0) intent.putExtra("app_id", game.appId)
+        if (game.exe.isNotEmpty()) intent.putExtra("exe", game.exe)
+        return start(intent)?.let { "GameNative isn't installed or couldn't open the game." }
+    }
+
+    /** The list id of a GameNative game: plain Steam games by app id, others by source and id or file. */
+    private fun gnItemId(game: com.mist.launcher.data.SteamGame) =
+        if (game.source == "STEAM" && game.exe.isEmpty()) "steam:${game.appId}" else "gn:${game.source.lowercase()}:${game.appId}:${game.exe.hashCode()}"
+
+    fun removeGnGame(game: com.mist.launcher.data.SteamGame) {
+        val id = gnItemId(game)
+        data.meta[id]?.let { m -> SteamGridDb.Kind.entries.forEach { artwork.discard(m.art(it)) } }
+        update { d -> d.copy(steamGames = d.steamGames.filterNot { gnItemId(it) == id }, meta = d.meta - id) }
+    }
+
+    /** A game that only exists inside GameNative: a custom game, or one from GOG or Epic. [ref] is its id or its .exe path. */
+    fun addGnGame(name: String, source: String, ref: String) {
+        if (name.isBlank() || ref.isBlank()) return
+        val numeric = ref.toIntOrNull()
+        val game = com.mist.launcher.data.SteamGame(numeric ?: 0, name, System.currentTimeMillis(), source, if (numeric == null) ref else "")
+        if (data.steamGames.any { gnItemId(it) == gnItemId(game) }) {
+            toast("That game is already in your Library.")
+            return
+        }
+        update { it.copy(steamGames = it.steamGames + game) }
+        toast("Added $name. Use Artwork in its menu to find a cover.")
+    }
+
+    // ---- Steam sign-in ----
+
+    /** True while the QR sign-in screen is up. */
+    var steamWeb by mutableStateOf(false)
+
+    /** Signs in with a QR code, or just syncs when this device is already signed in. */
+    fun openSteamLogin() {
+        go(Section.STORE)
+        if (data.settings.steamRefresh.isNotEmpty()) syncSteam() else steamWeb = true
+    }
+
+    /** Re-reads the owned games with the saved sign-in; asks for a new scan if Steam no longer accepts it. */
+    fun syncSteam() {
+        val refresh = data.settings.steamRefresh
+        if (refresh.isEmpty()) {
+            steamWeb = true
+            return
+        }
+        toast("Syncing your Steam library…")
+        viewModelScope.launch {
+            val games = withContext(Dispatchers.IO) {
+                runCatching { com.mist.launcher.data.SteamAuth.owned(com.mist.launcher.data.SteamAuth.accessFrom(refresh)) }
+            }
+            games.onSuccess { setSteamLibrary(it) }.onFailure {
+                toast("Steam wants you to sign in again.")
+                settings { copy(steamRefresh = "") }
+                steamWeb = true
+            }
+        }
+    }
+
+    /** Called with the tokens Steam hands back once the phone approves the QR code. */
+    fun steamSignedIn(tokens: com.mist.launcher.data.SteamAuth.Tokens) {
+        settings { copy(steamRefresh = tokens.refresh) }
+        viewModelScope.launch {
+            val games = withContext(Dispatchers.IO) {
+                runCatching {
+                    com.mist.launcher.data.SteamAuth.owned(tokens.access.ifEmpty { com.mist.launcher.data.SteamAuth.accessFrom(tokens.refresh) })
+                }
+            }
+            games.onSuccess { setSteamLibrary(it) }.onFailure { toast("Signed in, but Steam wouldn't list the games: ${it.message}") }
+        }
+    }
+
+    fun signOutOfSteam() {
+        settings { copy(steamRefresh = "") }
+        update { it.copy(steamLibrary = emptyList()) }
+        toast("Signed out of Steam in Mist.")
+    }
+
+    fun setSteamLibrary(games: List<com.mist.launcher.data.SteamGame>) {
+        update { it.copy(steamLibrary = games.distinctBy { g -> g.appId }.sortedBy { g -> g.name.lowercase() }) }
+        steamWeb = false
+        toast("Synced ${games.size} Steam games.")
+        requestFocus()
+    }
+
+    fun play(item: Item) {
+        val error = if (item.gn != null) {
+            openInGameNative(item.gn)
+        } else if (item.rom != null) {
+            Emulators.launch(context, item.rom.uri, item.meta.launch ?: defaultLaunch(item))
+        } else {
+            openPackage(item.pkg!!)
+        }
+        if (error != null) toast(error)
+        else editMeta(item.id) { copy(lastPlayed = System.currentTimeMillis(), playCount = playCount + 1) }
+    }
+
+    private fun defaultLaunch(item: Item): String {
+        val rom = item.rom ?: return item.platform.launch
+        val pokemon = data.settings.pokemonInPokeDaisy && Emulators.pokeDaisyOpens(rom.name) &&
+            (Emulators.looksLikePokemon(rom.name) || Emulators.looksLikePokemon(item.title))
+        // Listed first, so the platform's own emulator still applies if PokeDaisy is not installed.
+        return if (pokemon) "${Emulators.POKEDAISY},${item.platform.launch}" else item.platform.launch
+    }
+
+    fun openPackage(pkg: String): String? {
+        val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return "App is not installed."
+        return start(intent)
+    }
+
+    fun openUrl(url: String): String? = start(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+    fun start(intent: Intent): String? = try {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        null
+    } catch (e: Exception) {
+        "Nothing on this device can open that."
+    }
+
+    fun editMeta(id: String, change: Meta.() -> Meta) =
+        update { it.copy(meta = it.meta + (id to (it.meta[id] ?: Meta()).change())) }
+
+    // ---- ROM folders ----
+
+    /** Set by the activity, which owns Android's system pickers. */
+    var openFolderPicker: () -> Unit = {}
+    var openImagePicker: () -> Unit = {}
+    private var coverTarget: String? = null
+
+    fun pickCover(id: String) {
+        coverTarget = id
+        openImagePicker()
+    }
+
+    fun onFolderPicked(uri: Uri) {
+        val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
+        // Write access lets the Store save downloads here; fall back to read-only if refused.
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            .onFailure { context.contentResolver.takePersistableUriPermission(uri, read) }
+        val folder = uri.toString()
+        if (folder !in data.romFolders) update { it.copy(romFolders = it.romFolders + folder) }
+        rescan()
+    }
+
+    fun onImagePicked(uri: Uri) {
+        val id = coverTarget ?: return
+        context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        editMeta(id) { copy(cover = uri.toString()) }
+    }
+
+    /** Forgets the folder and hands Android's access to it back. */
+    fun removeRomFolder(folder: String) {
+        update { d -> d.copy(romFolders = d.romFolders - folder, roms = d.roms.filter { it.root != folder }) }
+        runCatching {
+            context.contentResolver.releasePersistableUriPermission(Uri.parse(folder), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        rescan()
+    }
+
+    private val afterScan = mutableListOf<() -> Unit>()
+
+    /** Rescans the ROM folders; [then] runs once the new list is in place. */
+    fun rescan(then: (() -> Unit)? = null) {
+        if (then != null) afterScan.add(then)
+        if (scanning) return
+        scanning = true
+        viewModelScope.launch {
+            val snapshot = data
+            val result = withContext(Dispatchers.IO) {
+                RomScanner.scan(context, snapshot.romFolders, snapshot.platforms, snapshot.roms)
+            }
+            // An unmounted SD card must not wipe the ROMs that live on it.
+            val kept = snapshot.roms.filter { it.root in result.unavailable }
+            update { d -> d.copy(roms = (result.roms + kept).filter { it.root in d.romFolders }) }
+            scanning = false
+            val missing = result.unavailable.size
+            toast("Found ${result.roms.size} games" + if (missing == 0) "" else " ($missing folder unavailable)")
+            requestFocus()
+            afterScan.toList().also { afterScan.clear() }.forEach { it() }
+        }
+    }
+
+    // ---- RomM store ----
+
+    /** One Store download: waiting its turn, running, or finished. */
+    class Download(val game: Romm.Game) {
+        enum class State { QUEUED, ACTIVE, DONE, FAILED }
+
+        var state by mutableStateOf(State.QUEUED)
+        var done by mutableLongStateOf(0L)
+        var total by mutableLongStateOf(game.sizeBytes)
+        /** Bytes per second, smoothed. */
+        var speed by mutableLongStateOf(0L)
+        var error by mutableStateOf("")
+        /** Set by Cancel; the blocking transfer checks it between chunks, since coroutine cancellation can't interrupt it. */
+        @Volatile var cancelled = false
+        val percent get() = if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else -1
+    }
+
+    /** The download queue: the first queued entry runs next, one at a time. */
+    val downloads = mutableStateListOf<Download>()
+    private var rommJob: Job? = null
+    private var worker: Job? = null
+    var requestNotifications: () -> Unit = {}
+
+    /** Downloads still to finish, running or waiting. */
+    val pendingDownloads get() = downloads.count { it.state == Download.State.QUEUED || it.state == Download.State.ACTIVE }
+
+        val rommConfigured get() = data.settings.rommUrl.isNotBlank() && data.settings.rommUser.isNotBlank()
+
+    fun romm() = Romm(data.settings.rommUrl, data.settings.rommUser, data.settings.rommPass)
+
+    /** Adds a game to the download queue; it is saved under <ROM folder>/<platform slug>/ and then shows up in Library. */
+    fun downloadRomm(game: Romm.Game) {
+        if (downloads.any { it.game.id == game.id && (it.state == Download.State.QUEUED || it.state == Download.State.ACTIVE) }) {
+            toast("${game.name} is already in the queue.")
+            return
+        }
+        if (data.romFolders.isEmpty()) {
+            toast("Add a ROM folder in Settings first.")
+            return
+        }
+        downloads.removeAll { it.game.id == game.id }
+        downloads.add(Download(game))
+        requestNotifications()
+        toast(if (pendingDownloads > 1) "Queued ${game.name}" else "Downloading ${game.name}")
+        if (worker?.isActive != true) worker = viewModelScope.launch { runDownloads() }
+    }
+
+    private suspend fun runDownloads() {
+        DownloadService.start(context)
+        try {
+            while (true) {
+                val next = downloads.firstOrNull { it.state == Download.State.QUEUED } ?: break
+                next.state = Download.State.ACTIVE
+                val job = viewModelScope.launch { runCatching { fetchOne(next) } }
+                rommJob = job
+                var ticks = 0
+                while (job.isActive) {
+                    kotlinx.coroutines.delay(500)
+                    if (++ticks % 2 == 0) DownloadService.update(context, notificationText(next), next.percent)
+                }
+                job.join()
+                if (next.state == Download.State.ACTIVE) {
+                    next.state = Download.State.FAILED
+                    if (next.error.isEmpty()) next.error = "Cancelled"
+                }
+                next.speed = 0
+            }
+        } finally {
+            DownloadService.stop(context)
+        }
+    }
+
+    private fun notificationText(d: Download): String {
+        val more = pendingDownloads - 1
+        return "${d.game.name}  ${if (d.percent >= 0) "${d.percent}%" else ""}  ${formatSpeed(d.speed)}" + if (more > 0) "  (+$more queued)" else ""
+    }
+
+    private suspend fun fetchOne(d: Download) {
+        val game = d.game
+        val root = data.romFolders.firstOrNull() ?: run {
+            d.error = "Add a ROM folder in Settings first."
+            d.state = Download.State.FAILED
+            return
+        }
+        val client = romm()
+        val outcome = runCatching {
+            withContext(Dispatchers.IO) {
+                val resolver = context.contentResolver
+                val tree = Uri.parse(root)
+                val rootDoc = android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                    tree, android.provider.DocumentsContract.getTreeDocumentId(tree),
+                )
+                val folderName = game.platformSlug.ifEmpty { "romm" }
+                val folder = childNamed(rootDoc, tree, folderName)
+                    ?: android.provider.DocumentsContract.createDocument(
+                        resolver, rootDoc, android.provider.DocumentsContract.Document.MIME_TYPE_DIR, folderName,
+                    ) ?: error("Can't write to the ROM folder. Remove it and add it again in Settings.")
+                val file = android.provider.DocumentsContract.createDocument(
+                    resolver, folder, "application/octet-stream", game.fileName,
+                ) ?: error("Can't write to the ROM folder. Remove it and add it again in Settings.")
+                try {
+                    resolver.openOutputStream(file)!!.use { out ->
+                        var lastTime = System.nanoTime()
+                        var lastBytes = 0L
+                        client.download(game, out) { done, total ->
+                            d.done = done
+                            if (total > 0) d.total = total
+                            val now = System.nanoTime()
+                            if (now - lastTime > 700_000_000L) {
+                                val instant = (done - lastBytes) * 1_000_000_000L / (now - lastTime)
+                                d.speed = if (d.speed == 0L) instant else (d.speed * 6 + instant * 4) / 10
+                                lastTime = now
+                                lastBytes = done
+                            }
+                            !d.cancelled
+                        }
+                    }
+                } catch (e: Exception) {
+                    runCatching { android.provider.DocumentsContract.deleteDocument(resolver, file) }
+                    throw e
+                }
+            }
+        }
+        d.speed = 0
+        outcome.onSuccess {
+            d.state = Download.State.DONE
+            toast("Downloaded ${game.name}")
+            rescan { fetchArtFor(game) }
+        }.onFailure {
+            if (it is CancellationException) {
+                downloads.remove(d)
+                return
+            } else {
+                d.error = it.message ?: "Download failed."
+                toast("${game.name}: ${d.error}")
+            }
+            d.state = Download.State.FAILED
+        }
+    }
+
+    /** Cancels the running download or takes a waiting one out of the queue. */
+    fun cancelDownload(d: Download) {
+        when (d.state) {
+            Download.State.ACTIVE -> {
+                d.cancelled = true
+                toast("Cancelling ${d.game.name}…")
+            }
+            else -> downloads.remove(d)
+        }
+    }
+
+    fun clearFinishedDownloads() {
+        downloads.removeAll { it.state == Download.State.DONE || it.state == Download.State.FAILED }
+    }
+
+    /** After a download: match the new game on SteamGridDB by its RomM name and fetch its artwork. */
+    private fun fetchArtFor(game: Romm.Game) {
+        val item = allItems.firstOrNull { it.rom?.name.equals(game.fileName, ignoreCase = true) } ?: return
+        if (apiKey.isEmpty()) {
+            toast("Add a SteamGridDB key in Settings to get artwork for new downloads.")
+            return
+        }
+        if (artStatus != null) return
+        // RomM's title is cleaner than the file name, so search with it.
+        if (item.meta.searchName.isNullOrEmpty()) editMeta(item.id) { copy(searchName = game.name) }
+        autoArt(item.id)
+    }
+
+    private fun childNamed(parentDoc: Uri, tree: Uri, name: String): Uri? {
+        val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+            tree, android.provider.DocumentsContract.getDocumentId(parentDoc),
+        )
+        context.contentResolver.query(
+            children,
+            arrayOf(
+                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            ),
+            null, null, null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                if (c.getString(1).equals(name, ignoreCase = true)) {
+                    return android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
+                }
+            }
+        }
+        return null
+    }
+
+    // ---- artwork ----
+
+    private val apiKey get() = data.settings.sgdbKey
+
+    suspend fun searchGames(term: String) = withContext(Dispatchers.IO) { SteamGridDb.search(apiKey, term) }
+
+    /** The game already matched to this item, or the best search result. Remembers the match. */
+    private suspend fun matchedGame(id: String): Long? {
+        val item = item(id) ?: return null
+        if (item.meta.sgdbId != 0L) return item.meta.sgdbId
+        val terms = item.meta.searchName?.let { listOf(it) } ?: SteamGridDb.searchTerms(item.title)
+        for (term in terms) {
+            val game = searchGames(term).firstOrNull() ?: continue
+            editMeta(id) { copy(sgdbId = game.id, sgdbName = game.name) }
+            return game.id
+        }
+        return null
+    }
+
+    suspend fun assetsFor(id: String, kind: SteamGridDb.Kind): List<SteamGridDb.Asset> {
+        val game = matchedGame(id) ?: return emptyList()
+        return withContext(Dispatchers.IO) { SteamGridDb.assets(apiKey, kind, game) }
+    }
+
+    private suspend fun saveArt(id: String, kind: SteamGridDb.Kind, url: String) {
+        val uri = artwork.download(id, kind, url)
+        val old = data.meta[id]?.art(kind)
+        editMeta(id) { withArt(kind, uri) }
+        artwork.discard(old)
+    }
+
+    private suspend fun fetchArt(id: String, replace: Boolean): FetchResult {
+        val item = item(id) ?: return FetchResult.SKIPPED
+        val wanted = SteamGridDb.Kind.entries.filter { kind ->
+            // Box art already sitting beside the ROM counts as having a cover.
+            replace || (item.meta.art(kind) == null && !(kind == SteamGridDb.Kind.GRID && item.rom?.cover != null))
+        }
+        if (wanted.isEmpty()) return FetchResult.SKIPPED
+        if (matchedGame(id) == null) return FetchResult.NOT_FOUND
+        var saved = 0
+        for (kind in wanted) {
+            val asset = assetsFor(id, kind).firstOrNull() ?: continue
+            saveArt(id, kind, asset.url)
+            saved++
+        }
+        return if (saved > 0) FetchResult.UPDATED else FetchResult.NOT_FOUND
+    }
+
+    fun useArt(id: String, kind: SteamGridDb.Kind, url: String) {
+        viewModelScope.launch {
+            try {
+                saveArt(id, kind, url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast(e.message ?: "Download failed.")
+            }
+        }
+    }
+
+    fun autoArt(id: String) = runArtJob(listOf(id), replace = true, single = true)
+
+    fun scrapeLibrary(replace: Boolean) =
+        runArtJob(allItems.filter { inLibrary(it) && !it.meta.hidden }.map { it.id }, replace, single = false)
+
+    private fun runArtJob(ids: List<String>, replace: Boolean, single: Boolean) {
+        if (artStatus != null) {
+            toast("Artwork is already downloading.")
+            return
+        }
+        artStatus = "Fetching artwork…"
+        scrapeJob = viewModelScope.launch {
+            var updated = 0
+            var missing = 0
+            var failed = 0
+            var inARow = 0
+            var stopped: String? = null
+            try {
+                for ((index, id) in ids.withIndex()) {
+                    if (!single) artStatus = "Artwork ${index + 1}/${ids.size}"
+                    try {
+                        when (fetchArt(id, replace)) {
+                            FetchResult.UPDATED -> updated++
+                            FetchResult.NOT_FOUND -> missing++
+                            FetchResult.SKIPPED -> {}
+                        }
+                        inARow = 0
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failed++
+                        inARow++
+                        if ((e as? SteamGridDb.ApiException)?.fatal == true || inARow >= 4 || single) {
+                            stopped = e.message ?: "Network error."
+                            break
+                        }
+                    }
+                }
+                toast(
+                    stopped ?: if (single) {
+                        if (updated > 0) "Artwork updated." else "No artwork found. Try another search name."
+                    } else {
+                        "Artwork: $updated updated, $missing not found, $failed failed."
+                    },
+                )
+            } finally {
+                artStatus = null
+            }
+        }
+    }
+
+    fun stopScrape() {
+        scrapeJob?.cancel()
+    }
+
+    fun removeArt(id: String) {
+        val meta = data.meta[id] ?: return
+        SteamGridDb.Kind.entries.forEach { artwork.discard(meta.art(it)) }
+        editMeta(id) { copy(cover = null, hero = null, icon = null, logo = null, wide = null) }
+    }
+
+    // ---- collections and platforms ----
+
+    fun createCollection(name: String, firstItem: String? = null): String {
+        val id = UUID.randomUUID().toString()
+        update { it.copy(collections = it.collections + GameCollection(id, name, listOfNotNull(firstItem))) }
+        return id
+    }
+
+    fun editCollection(id: String, change: (GameCollection) -> GameCollection) =
+        update { d -> d.copy(collections = d.collections.map { if (it.id == id) change(it) else it }) }
+
+    fun deleteCollection(id: String) = update { d -> d.copy(collections = d.collections.filter { it.id != id }) }
+
+    fun moveCollection(id: String, step: Int) =
+        update { d -> d.copy(collections = d.collections.moved(step) { it.id == id }) }
+
+    fun createPlatform(name: String): String {
+        val id = "user-" + UUID.randomUUID().toString().take(8)
+        val platform = Platform(
+            id, name, name.take(4).uppercase(), 0xFF2E86C1,
+            folders = listOf(name.lowercase().filter { it.isLetterOrDigit() }),
+        )
+        update { it.copy(platforms = it.platforms + platform) }
+        return id
+    }
+
+    fun editPlatform(id: String, change: Platform.() -> Platform) =
+        update { d -> d.copy(platforms = d.platforms.map { if (it.id == id) it.change() else it }) }
+
+    fun deletePlatform(id: String) = update { d ->
+        d.copy(
+            platforms = d.platforms.filter { it.id != id },
+            roms = d.roms.map { if (it.platformId == id) it.copy(platformId = PLATFORM_UNSORTED) else it },
+            meta = d.meta.mapValues { (_, m) -> if (m.platformId == id) m.copy(platformId = null) else m },
+        )
+    }
+
+    fun movePlatform(id: String, step: Int) = update { d -> d.copy(platforms = d.platforms.moved(step) { it.id == id }) }
+
+    fun restoreDefaultPlatforms() = update { d ->
+        val have = d.platforms.map { it.id }.toSet()
+        d.copy(platforms = d.platforms + DefaultPlatforms.filter { it.id !in have })
+    }
+
+    private fun <T> List<T>.moved(step: Int, match: (T) -> Boolean): List<T> {
+        val from = indexOfFirst(match)
+        val to = from + step
+        if (from < 0 || to !in indices) return this
+        return toMutableList().apply { add(to, removeAt(from)) }
+    }
+}
