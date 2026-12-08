@@ -14,19 +14,23 @@ import de.robv.android.xposed.XposedBridge;
 
 /**
  * Runs in system_server, the only place that sees controller buttons while a game has focus.
- * Holding MODIFIER and pressing TRIGGER asks SystemUI to toggle the panel.
+ * Holding MODIFIER and pressing the right stick toggles the panel; the left stick, the app switcher.
  */
 final class Shortcut {
     static final String ACTION_TOGGLE = "com.mist.launcher.sidepanel.TOGGLE";
     private static final int MODIFIER = KeyEvent.KEYCODE_BUTTON_SELECT;
     private static final int TRIGGER = KeyEvent.KEYCODE_BUTTON_THUMBR;
+    static final String ACTION_SWITCHER = "com.mist.launcher.sidepanel.SWITCHER";
+    /** Sent by the hook inside the app that draws Android's recents screen. */
+    static final String ACTION_OVERVIEW = "com.mist.launcher.sidepanel.OVERVIEW";
+    private static final int SWITCH = KeyEvent.KEYCODE_BUTTON_THUMBL;
 
     static void hook(ClassLoader cl) throws ClassNotFoundException {
         Class<?> policy = Class.forName(
                 "com.android.server.policy.PhoneWindowManager", false, cl);
         XposedBridge.hookAllMethods(policy, "interceptKeyBeforeQueueing", new XC_MethodHook() {
             private boolean modifierHeld;
-            private boolean triggerTaken;
+            private int taken;
 
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
@@ -35,14 +39,16 @@ final class Shortcut {
                     boolean down = ev.getAction() == KeyEvent.ACTION_DOWN;
                     if (ev.getKeyCode() == MODIFIER) {
                         modifierHeld = down;
-                    } else if (ev.getKeyCode() == TRIGGER) {
+                    } else if (ev.getKeyCode() == TRIGGER || ev.getKeyCode() == SWITCH) {
                         if (down && modifierHeld && ev.getRepeatCount() == 0) {
-                            triggerTaken = true;
-                            send(param.thisObject);
+                            taken = ev.getKeyCode();
+                            send(param.thisObject, taken == TRIGGER ? ACTION_TOGGLE : ACTION_SWITCHER);
                         }
                         // Returning 0 keeps the press away from the foreground app.
-                        if (triggerTaken) param.setResult(0);
-                        if (!down) triggerTaken = false;
+                        if (taken == ev.getKeyCode()) {
+                            param.setResult(0);
+                            if (!down) taken = 0;
+                        }
                     }
                 } catch (Throwable t) {
                     XposedBridge.log(t);
@@ -51,7 +57,7 @@ final class Shortcut {
         });
     }
 
-    private static void send(Object policy) throws ReflectiveOperationException {
+    private static void send(Object policy, String action) throws ReflectiveOperationException {
         Field f = null;
         for (Class<?> c = policy.getClass(); f == null; c = c.getSuperclass()) {
             if (c == null) throw new NoSuchFieldException("mContext");
@@ -67,7 +73,7 @@ final class Shortcut {
         new Handler(Looper.getMainLooper()).post(() -> {
             try {
                 context.sendBroadcastAsUser(
-                        new Intent(ACTION_TOGGLE).setPackage("com.android.systemui"),
+                        new Intent(action).setPackage("com.android.systemui"),
                         Process.myUserHandle());
             } catch (Throwable t) {
                 XposedBridge.log(t);

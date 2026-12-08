@@ -1,10 +1,15 @@
 package com.mist.launcher.sidepanel;
 
+import android.app.Activity;
+import android.app.Application;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Point;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
 import android.view.MotionEvent;
 import android.view.WindowManager;
 
@@ -21,6 +26,9 @@ public class Hook implements IXposedHookLoadPackage {
 
     private static SidePanel panel;
     private static VolumeOverlay volume;
+    private static Banner banner;
+    static AppSwitcher switcher;
+    private static Application launcher;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam p) {
@@ -28,6 +36,15 @@ public class Hook implements IXposedHookLoadPackage {
             // System framework: only needed for the controller shortcut.
             try {
                 Shortcut.hook(p.classLoader);
+            } catch (Throwable t) {
+                XposedBridge.log(t);
+            }
+            return;
+        }
+        if ("com.android.launcher3".equals(p.packageName)) {
+            // Android's own recent-apps screen lives here, behind the swipe-up-and-hold gesture.
+            try {
+                replaceOverview(p.classLoader);
             } catch (Throwable t) {
                 XposedBridge.log(t);
             }
@@ -62,6 +79,16 @@ public class Hook implements IXposedHookLoadPackage {
         }
         try {
             keepHeadsUp(p.classLoader);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+        try {
+            replaceHeadsUp(p.classLoader);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+        try {
+            replaceRecents(p.classLoader);
         } catch (Throwable t) {
             XposedBridge.log(t);
         }
@@ -147,6 +174,10 @@ public class Hook implements IXposedHookLoadPackage {
                         LedSync.start(context);
                         SystemSounds.start(context);
                         volume = new VolumeOverlay(context);
+                        banner = new Banner(context);
+                        AppSwitcher apps = new AppSwitcher(context);
+                        apps.attach();
+                        switcher = apps;
                         XposedBridge.log("SideQS: panel attached");
                     } catch (Throwable t) {
                         XposedBridge.log(t);
@@ -192,6 +223,100 @@ public class Hook implements IXposedHookLoadPackage {
                 deciding.set(false);
             }
         });
+    }
+
+    /**
+     * Asks SystemUI for the grid when a swipe is judged to mean "recent apps", and blanks Android's
+     * recents screen if it comes to the front.
+     */
+    private void replaceOverview(ClassLoader cl) throws ClassNotFoundException {
+        // The screen is often only started, never resumed, during a swipe, so watch the decision too.
+        XposedBridge.hookAllMethods(Class.forName("com.android.quickstep.GestureState", false, cl),
+                "setEndTarget", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (launcher == null || !"RECENTS".equals(String.valueOf(param.args[0]))) return;
+                        launcher.sendBroadcast(new Intent(Shortcut.ACTION_OVERVIEW).setPackage(SYSUI)
+                                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND));
+                        XposedBridge.log("SideQS: swipe to recents");
+                    }
+                });
+        // Lifecycle callbacks rather than a hook on onResume, which this prebuilt app may have inlined.
+        XposedBridge.hookAllMethods(Application.class, "attach", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                XposedBridge.log("SideQS: watching recents");
+                launcher = (Application) param.thisObject;
+                launcher.registerActivityLifecycleCallbacks(new Overview());
+            }
+        });
+    }
+
+    private static final class Overview implements Application.ActivityLifecycleCallbacks {
+        @Override
+        public void onActivityResumed(Activity activity) {
+            if (!"com.android.quickstep.RecentsActivity".equals(activity.getClass().getName())) return;
+            activity.getWindow().getDecorView().setAlpha(0);
+            activity.sendBroadcast(new Intent(Shortcut.ACTION_OVERVIEW).setPackage(SYSUI));
+            XposedBridge.log("SideQS: recents replaced");
+        }
+
+        @Override
+        public void onActivityCreated(Activity activity, Bundle state) {
+        }
+
+        @Override
+        public void onActivityStarted(Activity activity) {
+        }
+
+        @Override
+        public void onActivityPaused(Activity activity) {
+        }
+
+        @Override
+        public void onActivityStopped(Activity activity) {
+        }
+
+        @Override
+        public void onActivitySaveInstanceState(Activity activity, Bundle state) {
+        }
+
+        @Override
+        public void onActivityDestroyed(Activity activity) {
+        }
+    }
+
+    /** Whatever SystemUI would pop up, the launcher's banner shows instead. */
+    private void replaceHeadsUp(ClassLoader cl) throws ClassNotFoundException {
+        Class<?> provider = Class.forName(SYSUI
+                + ".statusbar.notification.interruption.NotificationInterruptStateProviderImpl", false, cl);
+        XposedBridge.hookAllMethods(provider, "shouldHeadsUp", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                try {
+                    if (banner == null || !Boolean.TRUE.equals(param.getResult())) return;
+                    banner.post((StatusBarNotification) get(param.args[0], "mSbn"));
+                    param.setResult(false);
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+            }
+        });
+    }
+
+    /** The recent-apps button opens the launcher's grid. The swipe gesture belongs to another app. */
+    private void replaceRecents(ClassLoader cl) throws ClassNotFoundException {
+        Class<?> recents = Class.forName(SYSUI + ".recents.Recents", false, cl);
+        XC_MethodHook open = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (switcher == null) return;
+                switcher.toggle();
+                param.setResult(null);
+            }
+        };
+        XposedBridge.hookAllMethods(recents, "toggleRecentApps", open);
+        XposedBridge.hookAllMethods(recents, "showRecentApps", open);
     }
 
     /**

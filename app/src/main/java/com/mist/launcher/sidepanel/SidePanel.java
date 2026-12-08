@@ -85,6 +85,7 @@ final class SidePanel {
     private final Brightness brightness;
     private static final String BRIGHTNESS = "mist:brightness";
     private static final String SETTINGS = "mist:settings";
+    private static final String APPS = "mist:apps";
     private int ticks;
     private int pressed;
 
@@ -392,6 +393,7 @@ final class SidePanel {
         if (!tabs.isEmpty()) {
             List<Row> system = tabs.get(0).rows;
             system.add(0, new Row(null, BRIGHTNESS));
+            system.add(new Row(null, APPS));
             system.add(new Row(null, SETTINGS));
         }
         addTab("Controller", "controllerStyle", bySpec,
@@ -803,7 +805,7 @@ final class SidePanel {
                 knob.setBackground(dot);
                 toggle.addView(knob);
                 view.addView(toggle, new LinearLayout.LayoutParams(dp(36), dp(20)));
-            } else if (leavesPanel(spec) || spec.equals(SETTINGS)) {
+            } else if (leavesPanel(spec) || spec.equals(SETTINGS) || spec.equals(APPS)) {
                 TextView chevron = text(20, Style.DIM);
                 chevron.setText("\u203A");
                 view.addView(chevron);
@@ -909,6 +911,11 @@ final class SidePanel {
 
         void click() {
             if (slider != null) return;
+            if (spec.equals(APPS)) {
+                close(false);
+                if (Hook.switcher != null) Hook.switcher.toggle();
+                return;
+            }
             if (spec.equals(SETTINGS)) {
                 settings();
                 return;
@@ -924,6 +931,10 @@ final class SidePanel {
         }
 
         void settings() {
+            if (spec.equals(APPS)) {
+                click();
+                return;
+            }
             close(false);
             if (tile == null) {
                 context.startActivity(new Intent(spec.equals(BRIGHTNESS)
@@ -937,10 +948,11 @@ final class SidePanel {
         void bind() {
             if (tile == null) {
                 boolean light = spec.equals(BRIGHTNESS);
-                label.setText(light ? "Brightness" : "Android settings");
+                label.setText(light ? "Brightness" : spec.equals(APPS) ? "Switch apps" : "Android settings");
                 value.setVisibility(View.GONE);
                 icon.setImageDrawable(light ? Brightness.icon(context)
-                        : context.getDrawable(android.R.drawable.ic_menu_preferences));
+                        : context.getDrawable(spec.equals(APPS) ? android.R.drawable.ic_menu_sort_by_size
+                        : android.R.drawable.ic_menu_preferences));
                 icon.setImageTintList(ColorStateList.valueOf(Style.TEXT));
                 if (light) slider.set(brightness.names(), brightness.current());
                 return;
