@@ -176,7 +176,7 @@ public class Hook implements IXposedHookLoadPackage {
                         LedSync.start(context);
                         SystemSounds.start(context);
                         volume = new VolumeOverlay(context);
-                        banner = new Banner(context);
+                        banner = new Banner(context, 2024);
                         AppSwitcher apps = new AppSwitcher(context);
                         apps.attach();
                         switcher = apps;
@@ -333,8 +333,12 @@ public class Hook implements IXposedHookLoadPackage {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 try {
-                    if (banner == null || !Boolean.TRUE.equals(param.getResult())) return;
-                    banner.post((StatusBarNotification) get(param.args[0], "mSbn"));
+                    if (!Boolean.TRUE.equals(param.getResult())) return;
+                    // As the system app, Mist draws its own banner; Android's pop-up is only silenced.
+                    if (!mistIsSystem()) {
+                        if (banner == null) return;
+                        banner.post((StatusBarNotification) get(param.args[0], "mSbn"));
+                    }
                     param.setResult(false);
                 } catch (Throwable t) {
                     XposedBridge.log(t);
@@ -379,6 +383,11 @@ public class Hook implements IXposedHookLoadPackage {
                 }
             }
         });
+    }
+
+    /** Whether the system module has made Mist the system's recents app. */
+    static boolean mistIsSystem() {
+        return new java.io.File("/system/system_ext/priv-app/Mist/Mist.apk").exists();
     }
 
     private static Object get(Object o, String name) throws Exception {

@@ -24,12 +24,12 @@ import android.widget.TextView;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import de.robv.android.xposed.XposedBridge;
 
 /** The pop-up for a new notification, shown in place of SystemUI's heads-up. Touch only: a game keeps the pad. */
 final class Banner {
-    // WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL (hidden; SystemUI may use it).
-    private static final int WINDOW_TYPE = 2024;
+    // Inside SystemUI the hidden navigation-bar panel type (2024) is allowed; Mist itself uses
+    // the ordinary overlay type, which needs the "draw over other apps" permission.
+    private final int windowType;
     private static final int SHOWN_MS = 4500;
 
     private final Context context;
@@ -45,8 +45,9 @@ final class Banner {
     private View card;
     private final Runnable hide = this::hide;
 
-    Banner(Context context) {
+    Banner(Context context, int windowType) {
         this.context = context;
+        this.windowType = windowType;
         this.wm = context.getSystemService(WindowManager.class);
     }
 
@@ -59,7 +60,7 @@ final class Banner {
             try {
                 show(n);
             } catch (Throwable t) {
-                XposedBridge.log(t);
+                Logs.e(t);
             }
         });
     }
@@ -125,7 +126,7 @@ final class Banner {
         });
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                dp(420), ViewGroup.LayoutParams.WRAP_CONTENT, WINDOW_TYPE,
+                dp(420), ViewGroup.LayoutParams.WRAP_CONTENT, windowType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -149,7 +150,7 @@ final class Banner {
         try {
             intent.send();
         } catch (PendingIntent.CanceledException e) {
-            XposedBridge.log(e);
+            Logs.e(e);
         }
     }
 
@@ -171,7 +172,7 @@ final class Banner {
         try {
             wm.removeView(v);
         } catch (RuntimeException e) {
-            XposedBridge.log(e);
+            Logs.e(e);
         }
     }
 
