@@ -38,6 +38,14 @@ final class RecentsAnim {
     private final float width, height;
     private final Done done;
 
+    /** Pictures taken as apps are left, for the ones the system has none of. */
+    private static final java.util.LinkedHashMap<Integer, android.hardware.HardwareBuffer> PICTURES =
+            new java.util.LinkedHashMap<>();
+
+    private boolean side;
+    private int neighborId;
+    private Runnable launch;
+    private SurfaceControl neighbor;
     private IRecentsAnimationController controller;
     private RemoteAnimationTarget app;
     private boolean ready, dead, ending;
@@ -57,6 +65,156 @@ final class RecentsAnim {
         this.width = width;
         this.height = height;
         this.done = done;
+    }
+
+    /** Sideways instead of up: {@code launch} opens task {@code id}, whose picture slides in. */
+    void sideways(int id, Runnable launch) {
+        side = true;
+        neighborId = id;
+        this.launch = launch;
+    }
+
+    /** The finger is {@code dx} px to the side of where it went down. */
+    void slide(float dx) {
+        if (dead || ending) return;
+        offset = dx;
+        if (ready) showSide(dx);
+    }
+
+    /** The finger lifted far enough: the other app takes over. */
+    void switchOver() {
+        if (dead || ending) return;
+        ending = true;
+        if (!ready) {
+            pendingEnd = true;
+            pendingHome = true;
+            return;
+        }
+        finishSide(true);
+    }
+
+    private void finishSide(boolean over) {
+        float from = offset;
+        float to = over ? Math.signum(from == 0 ? 1 : from) * width : 0f;
+        ValueAnimator anim = ValueAnimator.ofFloat(from, to);
+        anim.setDuration(over ? 170 : 160);
+        anim.setInterpolator(new DecelerateInterpolator(1.4f));
+        anim.addUpdateListener(a -> showSide((float) a.getAnimatedValue()));
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                if (over) {
+                    // The picture now fills the screen; the real app starts up behind it.
+                    launch.run();
+                    main.postDelayed(() -> finish(false), 450);
+                } else {
+                    finish(false);
+                }
+            }
+        });
+        anim.start();
+    }
+
+    private void showSide(float dx) {
+        if (app == null || app.leash == null || !app.leash.isValid()) return;
+        SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+        t.setPosition(app.leash, dx, 0);
+        if (neighbor != null && neighbor.isValid()) {
+            t.setPosition(neighbor, dx > 0 ? -width : width, 0);
+            t.setVisibility(neighbor, dx != 0);
+        }
+        t.apply();
+        t.close();
+    }
+
+    /** A layer beside the app showing the other app's last picture, or plain black without one. */
+    private void makeNeighbor() {
+        try {
+            android.hardware.HardwareBuffer buffer = snapshot(neighborId);
+            SurfaceControl.Builder b = new SurfaceControl.Builder()
+                    .setName("mist-neighbor")
+                    .setParent(app.leash);
+            if (buffer != null) {
+                b.setFormat(android.graphics.PixelFormat.RGBA_8888)
+                        .setBufferSize((int) width, (int) height);
+            } else {
+                // Without a picture, a plain dark sheet takes its place.
+                call(b, "setEffectLayer", new Class<?>[0]);
+            }
+            neighbor = b.build();
+            SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+            Log.i(TAG, "neighbor " + neighborId + (buffer == null ? " has no picture" : " has a picture"));
+            // The leash has no size of its own, which would cut off a child beside the app.
+            t.setCrop(app.leash, new Rect((int) -width, 0, (int) (width * 2), (int) height));
+            t.setCrop(neighbor, new Rect(0, 0, (int) width, (int) height));
+            t.setAlpha(neighbor, 1f);
+            if (buffer != null) {
+                t.setBuffer(neighbor, buffer);
+                t.setScale(neighbor, width / buffer.getWidth(), height / buffer.getHeight());
+            } else {
+                call(t, "setColor", new Class<?>[] {SurfaceControl.class, float[].class},
+                        neighbor, new float[] {0f, 0f, 0f});
+            }
+            t.setVisibility(neighbor, false);
+            t.setLayer(neighbor, 1);
+            t.apply();
+            t.close();
+        } catch (RuntimeException e) {
+            Log.e(TAG, "neighbor", e);
+            neighbor = null;
+        }
+    }
+
+    /** Keeps a picture of the app in front, now, before it moves. */
+    private void remember() {
+        try {
+            TaskSnapshot shot = controller.screenshotTask(app.taskId);
+            android.hardware.HardwareBuffer buffer = shot == null ? null : shot.getHardwareBuffer();
+            if (buffer == null) return;
+            synchronized (PICTURES) {
+                PICTURES.remove(app.taskId);
+                PICTURES.put(app.taskId, buffer);
+                while (PICTURES.size() > 8) {
+                    PICTURES.remove(PICTURES.keySet().iterator().next());
+                }
+            }
+        } catch (RemoteException | RuntimeException e) {
+            Log.w(TAG, "picture", e);
+        }
+    }
+
+    private static android.hardware.HardwareBuffer snapshot(int id) {
+        synchronized (PICTURES) {
+            android.hardware.HardwareBuffer kept = PICTURES.get(id);
+            if (kept != null) return kept;
+        }
+        try {
+            Class<?> atm = Class.forName("android.app.ActivityTaskManager");
+            Object service = atm.getMethod("getService").invoke(null);
+            for (Method m : service.getClass().getMethods()) {
+                if (m.getName().equals("getTaskSnapshot") && m.getParameterCount() == 2) {
+                    Object snap = m.invoke(service, id, false);
+                    if (snap == null) return null;
+                    return (android.hardware.HardwareBuffer) snap.getClass()
+                            .getMethod("getHardwareBuffer").invoke(snap);
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.e(TAG, "snapshot", e);
+        }
+        return null;
+    }
+
+    private void dropNeighbor() {
+        if (neighbor == null) return;
+        try {
+            SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+            call(t, "remove", new Class<?>[] {SurfaceControl.class}, neighbor);
+            t.apply();
+            t.close();
+        } catch (RuntimeException ignored) {
+        }
+        neighbor = null;
     }
 
     boolean alive() {
@@ -114,7 +272,8 @@ final class RecentsAnim {
             pendingHome = false;
             return;
         }
-        settle(0f, false);
+        if (side) finishSide(false);
+        else settle(0f, false);
     }
 
     /** Back to the app at once, for when something else is about to be drawn over it. */
@@ -153,6 +312,7 @@ final class RecentsAnim {
         if (dead) return;
         dead = true;
         main.removeCallbacks(giveUp);
+        dropNeighbor();
         try {
             if (home) controller.setWillFinishToHome(true);
             controller.finish(home, home);
@@ -176,6 +336,14 @@ final class RecentsAnim {
         corners(t, app.leash, 28f * Math.min(p * 3f, 1f) * scale);
         t.apply();
         t.close();
+    }
+
+    private static void call(Object target, String name, Class<?>[] types, Object... args) {
+        try {
+            target.getClass().getMethod(name, types).invoke(target, args);
+        } catch (ReflectiveOperationException e) {
+            Log.w(TAG, name, e);
+        }
     }
 
     private static void corners(SurfaceControl.Transaction t, SurfaceControl leash, float radius) {
@@ -241,9 +409,14 @@ final class RecentsAnim {
         }
         ready = true;
         Log.i(TAG, "animating task " + app.taskId);
+        remember();
+        if (side) makeNeighbor();
         if (pendingEnd) {
-            if (pendingHome) settle(END, true);
+            if (side) finishSide(pendingHome);
+            else if (pendingHome) settle(END, true);
             else settle(0f, false);
+        } else if (side) {
+            showSide(offset);
         } else {
             show(progress, offset);
         }

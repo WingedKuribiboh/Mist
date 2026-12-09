@@ -109,9 +109,13 @@ final class Swipes {
                         up = pilfer();
                         if (up) startAnimation();
                     }
-                    else if (run > slop * 2 && run > rise) sideways = pilfer();
+                    else if (run > slop * 2 && run > rise) {
+                        sideways = pilfer();
+                        if (sideways) startSlide();
+                    }
                 }
                 if (up && anim != null) anim.drag(downY - y, x - downX);
+                if (sideways && anim != null) anim.slide(x - downX);
                 // A finger that stops moving, well up the screen, is asking for the switcher.
                 if (up && (Math.abs(x - restX) > slop || Math.abs(y - restY) > slop)) {
                     restX = x;
@@ -129,7 +133,10 @@ final class Swipes {
                         if (anim != null && anim.alive()) anim.commit();
                         else goHome();
                     } else if (up && anim != null) anim.cancel();
-                    else if (sideways && Math.abs(x - downX) > dp(60)) previousApp(x > downX);
+                    else if (sideways && Math.abs(x - downX) > dp(60)) {
+                        if (anim != null && anim.alive()) anim.switchOver();
+                        else previousApp(x > downX);
+                    } else if (sideways && anim != null) anim.cancel();
                 }
                 tracking = false;
                 break;
@@ -195,8 +202,8 @@ final class Swipes {
         Log.i(TAG, "home");
     }
 
-    /** From an app, the one used before it; from home, the last one used. */
-    private void previousApp(boolean fromLeft) {
+    /** From an app, the one used before it; from home, the last one used. -1 if there is none. */
+    private int otherTask() {
         List<ActivityManager.RecentTaskInfo> tasks = recent();
         List<ActivityManager.RecentTaskInfo> apps = new ArrayList<>();
         for (ActivityManager.RecentTaskInfo task : tasks) {
@@ -206,14 +213,42 @@ final class Swipes {
                 apps.add(task);
             }
         }
-        if (apps.isEmpty()) return;
+        if (apps.isEmpty()) return -1;
         boolean inApp = tasks.get(0).taskId == apps.get(0).taskId;
-        if (inApp && apps.size() < 2) return;
-        int id = apps.get(inApp ? 1 : 0).taskId;
+        if (inApp && apps.size() < 2) return -1;
+        return apps.get(inApp ? 1 : 0).taskId;
+    }
+
+    private boolean inApp() {
+        List<ActivityManager.RecentTaskInfo> tasks = recent();
+        return !tasks.isEmpty() && !MIST.equals(packageOf(tasks.get(0)));
+    }
+
+    /** Starts the picture of the other app sliding in with the finger, when there is one. */
+    private void startSlide() {
+        if (!inApp()) return;
+        int id = otherTask();
+        if (id < 0) return;
+        Point screen = new Point();
+        context.getSystemService(DisplayManager.class)
+                .getDisplay(Display.DEFAULT_DISPLAY).getRealSize(screen);
+        RecentsAnim started = new RecentsAnim(screen.x, screen.y, played -> { });
+        started.sideways(id, () -> switchTo(id, android.app.ActivityOptions
+                .makeCustomAnimation(context, 0, 0).toBundle()));
+        if (started.begin(context)) anim = started;
+    }
+
+    private void previousApp(boolean fromLeft) {
+        int id = otherTask();
+        if (id < 0) return;
         // The app dragged away leaves in the direction of the finger; the other comes in behind it.
         android.os.Bundle options = android.app.ActivityOptions.makeCustomAnimation(context,
                 fromLeft ? R.anim.slide_in_from_left : R.anim.slide_in_from_right,
                 fromLeft ? R.anim.slide_out_to_right : R.anim.slide_out_to_left).toBundle();
+        switchTo(id, options);
+    }
+
+    private void switchTo(int id, android.os.Bundle options) {
         try {
             Class<?> atm = Class.forName("android.app.ActivityTaskManager");
             Object service = atm.getMethod("getService").invoke(null);
