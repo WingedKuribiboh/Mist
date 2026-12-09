@@ -111,7 +111,7 @@ object Emulators {
                 else -> share(Intent(Intent.ACTION_VIEW).setPackage(pkg).setDataAndType(uri, "application/octet-stream"), uri)
             }
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            context.startActivity(intent, com.mist.launcher.LaunchOrigin.take())
+            com.mist.launcher.LaunchOrigin.start(context, intent)
             null
         } catch (e: Exception) {
             "Could not launch ${describe(spec) { null }}: ${e.javaClass.simpleName}"
