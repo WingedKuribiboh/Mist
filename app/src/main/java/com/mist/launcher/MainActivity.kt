@@ -109,6 +109,11 @@ class MainActivity : ComponentActivity() {
         com.mist.launcher.sidepanel.Ambient.setVisible(true)
     }
 
+    override fun onStop() {
+        LaunchOrigin.clear(now = true)
+        super.onStop()
+    }
+
     override fun onPause() {
         com.mist.launcher.sidepanel.Ambient.setVisible(false)
         vm.flush()

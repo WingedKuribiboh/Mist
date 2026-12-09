@@ -679,7 +679,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openUrl(url: String): String? = start(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
     fun start(intent: Intent): String? = try {
-        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        LaunchOrigin.start(context, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         null
     } catch (e: Exception) {
         "Nothing on this device can open that."

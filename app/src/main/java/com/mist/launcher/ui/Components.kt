@@ -1,5 +1,7 @@
 package com.mist.launcher.ui
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.gestures.animateScrollBy
 import android.content.Context
 import android.graphics.Bitmap
@@ -86,8 +88,14 @@ fun Focusable(
     val glowColor by androidx.compose.animation.animateColorAsState(accent ?: Palette.accentDeep, label = "glow")
     val scale by animateFloatAsState(if (focused) grow else 1f, label = "focus")
     val shape = RoundedCornerShape(radius)
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    var bounds by remember { mutableStateOf(android.graphics.Rect()) }
     Box(
         modifier
+            .onGloballyPositioned { c ->
+                val r = c.boundsInWindow()
+                bounds = android.graphics.Rect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
+            }
             // Drawn above its neighbours, or the next tile paints over the glow.
             .zIndex(if (focused) 1f else 0f)
             .scale(scale)
@@ -121,7 +129,7 @@ fun Focusable(
             .border(2.dp, if (focused) highlight else Color.Transparent, shape)
             // clickable alone is not focusable until the first d-pad press; the controller needs focus from the start.
             .focusProperties { canFocus = true }
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = { Sounds.play(Sounds.Cue.SELECT); onClick() }),
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = { Sounds.play(Sounds.Cue.SELECT); com.mist.launcher.LaunchOrigin.mark(hostView, bounds); onClick() }),
     ) { content(focused) }
 }
 
