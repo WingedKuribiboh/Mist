@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <permissions>
+    <!-- The gesture service needs framework classes that apps are otherwise refused. -->
+    <hidden-api-whitelisted-app package="com.mist.launcher" />
     <privapp-permissions package="com.mist.launcher">
         <permission name="android.permission.STATUS_BAR" />
         <permission name="android.permission.START_TASKS_FROM_RECENTS" />

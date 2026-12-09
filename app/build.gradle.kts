@@ -37,6 +37,8 @@ android {
 dependencies {
     // Signatures only; the real classes come from LSPosed at run time.
     compileOnly(files("libs/xposed-stubs.jar"))
+    // Hidden framework classes the gesture service extends; the device has the real ones.
+    compileOnly(files("libs/framework-stubs.jar"))
     val bom = platform("androidx.compose:compose-bom:2024.09.03")
     implementation(bom)
     implementation("androidx.compose.ui:ui")
