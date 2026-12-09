@@ -43,7 +43,13 @@ public class Hook implements IXposedHookLoadPackage {
             return;
         }
         if ("com.android.launcher3".equals(p.packageName)) {
-            // Android's own recent-apps screen lives here, behind the swipe-up-and-hold gesture.
+            // With Mist installed as the system's recents app, Android's launcher no longer
+            // handles gestures at all, so there is nothing here to bend.
+            if (new java.io.File("/system/system_ext/priv-app/Mist/Mist.apk").exists()) {
+                XposedBridge.log("SideQS: Mist is the system recents app; leaving the stock launcher alone");
+                return;
+            }
+            // Without it, Android's own recent-apps screen lives here, behind the swipe-up-and-hold gesture.
             try {
                 replaceOverview(p.classLoader);
                 leaveCorners(p.classLoader);
