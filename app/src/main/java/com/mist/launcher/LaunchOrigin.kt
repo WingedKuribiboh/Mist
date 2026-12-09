@@ -65,7 +65,7 @@ object LaunchOrigin {
         cover?.let { (it.parent as? ViewGroup)?.removeView(it) }
         cover = zoom
         root.addView(zoom, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val bundle = ActivityOptions.makeCustomAnimation(context, 0, 0).toBundle()
+        val bundle = ActivityOptions.makeCustomAnimation(context, R.anim.launch_in, R.anim.launch_hold).toBundle()
         main.postDelayed({
             runCatching { context.startActivity(intent, bundle) }.onFailure { clear() }
         }, START_AT_MS)
@@ -104,20 +104,20 @@ object LaunchOrigin {
 
         override fun onDraw(canvas: Canvas) {
             val f = fraction
-            val l = from.left * (1 - f)
-            val t = from.top * (1 - f)
-            val r = from.right + (w - from.right) * f
-            val b = from.bottom + (h - from.bottom) * f
-            val dw = r - l
-            val dh = b - t
-            // The artwork is cropped to fill, never stretched.
-            val scale = maxOf(dw / bitmap.width, dh / bitmap.height)
-            canvas.save()
-            canvas.clipRect(l, t, r, b)
-            canvas.translate((l + r) / 2f, (t + b) / 2f)
-            canvas.scale(scale, scale)
-            canvas.drawBitmap(bitmap, -bitmap.width / 2f, -bitmap.height / 2f, null)
-            canvas.restore()
+            // The picture ends as large as fits the screen, with the rest going dark around it.
+            val fit = minOf(w / from.width(), h / from.height())
+            val endW = from.width() * fit
+            val endH = from.height() * fit
+            val toL = (w - endW) / 2f
+            val toT = (h - endH) / 2f
+            val l = from.left + (toL - from.left) * f
+            val t = from.top + (toT - from.top) * f
+            val r = from.right + (toL + endW - from.right) * f
+            val b = from.bottom + (toT + endH - from.bottom) * f
+            canvas.drawColor(android.graphics.Color.argb((235 * f).toInt(), 0, 0, 0))
+            canvas.drawBitmap(bitmap, null, RectF(l, t, r, b), paint)
         }
+
+        private val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
     }
 }
