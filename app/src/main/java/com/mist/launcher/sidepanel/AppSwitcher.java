@@ -45,6 +45,7 @@ import de.robv.android.xposed.XposedBridge;
 @android.annotation.TargetApi(33)
 final class AppSwitcher {
     private static final int COLUMNS = 3;
+    private static final float SELECTED_SCALE = 1.04f;
     // WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL (hidden; SystemUI may use it).
     private static final int WINDOW_TYPE = 2024;
 
@@ -60,7 +61,6 @@ final class AppSwitcher {
     private int selected;
     private int pressed;
     /** Opened over Android's recents screen, which must not be what is left behind. */
-    private boolean overview;
 
     private static final class Task {
         int id;
@@ -93,7 +93,6 @@ final class AppSwitcher {
             public void onReceive(Context c, Intent i) {
                 safely(() -> {
                     if (root != null) return;
-                    overview = true;
                     open();
                 });
             }
@@ -102,19 +101,25 @@ final class AppSwitcher {
         context.registerReceiver(new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent i) {
-                overview = false;
                 safely(AppSwitcher.this::close);
             }
         }, new IntentFilter(Intent.ACTION_SCREEN_OFF));
+    }
+
+    /** Opens it if it is not already up. */
+    void show() {
+        main.post(() -> safely(() -> {
+            if (root != null) return;
+            open();
+        }));
     }
 
     /** May be called from any thread. */
     void toggle() {
         main.post(() -> safely(() -> {
             if (root != null) {
-                back();
+                close();
             } else {
-                overview = false;
                 open();
             }
         }));
@@ -176,7 +181,8 @@ final class AppSwitcher {
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
-                WINDOW_TYPE, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WINDOW_TYPE, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
         lp.setFitInsetsTypes(0);
         lp.layoutInDisplayCutoutMode =
@@ -184,13 +190,24 @@ final class AppSwitcher {
         lp.setTitle("MistSwitcher");
         wm.addView(root, lp);
         Cues.play(Cues.Cue.OPEN);
-        // Over Android's own screen there is no fade, so that it never shows through.
-        if (overview) return;
+        enterCards();
         root.setAlpha(0);
-        root.setScaleX(1.04f);
-        root.setScaleY(1.04f);
-        root.animate().alpha(1).scaleX(1).scaleY(1).setDuration(200)
-                .setInterpolator(new DecelerateInterpolator()).start();
+        root.animate().alpha(1).setDuration(180).start();
+    }
+
+    /** The cards settle into place one after another. */
+    private void enterCards() {
+        for (int i = 0; i < tasks.size(); i++) {
+            View card = tasks.get(i).card;
+            float size = i == selected ? SELECTED_SCALE : 1f;
+            card.setAlpha(0);
+            card.setTranslationY(dp(18));
+            card.setScaleX(size * 0.94f);
+            card.setScaleY(size * 0.94f);
+            card.animate().alpha(1).translationY(0).scaleX(size).scaleY(size)
+                    .setStartDelay(Math.min(i, 8) * 22L).setDuration(240)
+                    .setInterpolator(new DecelerateInterpolator(2f)).start();
+        }
     }
 
     private void pill(View v) {
@@ -215,20 +232,6 @@ final class AppSwitcher {
         Cues.play(Cues.Cue.BACK);
         closing.animate().alpha(0).setDuration(150)
                 .withEndAction(() -> safely(() -> wm.removeView(closing))).start();
-    }
-
-    /** Leaves without choosing: back to where the user was. */
-    private void back() {
-        if (!overview) {
-            close();
-        } else if (!tasks.isEmpty()) {
-            selected = 0;
-            switchTo();
-        } else {
-            close();
-            context.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        }
     }
 
     /** Newest first, without the launcher itself or system screens. */
@@ -371,6 +374,9 @@ final class AppSwitcher {
             plain.setColor(Style.CARD);
             plain.setCornerRadius(dp(Style.RADIUS));
             card.setBackground(current ? Style.focused(context, Style.CARD, Style.RADIUS) : plain);
+            float size = current ? SELECTED_SCALE : 1f;
+            card.animate().scaleX(size).scaleY(size).setStartDelay(0).setDuration(130)
+                    .setInterpolator(new DecelerateInterpolator()).start();
             if (current) {
                 // Room above and below, so the floating pills do not cover the selection.
                 card.post(() -> card.requestRectangleOnScreen(
@@ -416,7 +422,7 @@ final class AppSwitcher {
 
     private void press(int key) {
         if (key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_BACK) {
-            back();
+            close();
         } else if (key == KeyEvent.KEYCODE_BUTTON_A || key == KeyEvent.KEYCODE_DPAD_CENTER
                 || key == KeyEvent.KEYCODE_ENTER) {
             switchTo();

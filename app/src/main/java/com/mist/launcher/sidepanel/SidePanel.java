@@ -44,13 +44,10 @@ import java.util.function.Supplier;
 
 import de.robv.android.xposed.XposedBridge;
 
-/** An edge handle plus a slide-in, Steam-style quick access menu that drives SystemUI's own QS tiles. */
+/** A slide-in, Steam-style quick access menu that drives SystemUI's own QS tiles. */
 @android.annotation.TargetApi(33)
 final class SidePanel {
     /** Share of the screen height, from the top, that opens the panel. The rest stays "back". */
-    private static final float ZONE = 0.60f;
-    private static final int HANDLE_DP = 16;
-    private static final int OPEN_DRAG_DP = 24;
     private static final int PANEL_DP = 360;
     private static final int RAIL_DP = 56;
     // WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL (hidden; SystemUI may use it).
@@ -66,7 +63,6 @@ final class SidePanel {
 
     private final List<Tab> tabs = new ArrayList<>();
 
-    private View handle;
     private FrameLayout root;
     private View sheet;
     private View notesView;
@@ -107,36 +103,11 @@ final class SidePanel {
         return p;
     }
 
-    int handleWidth() {
-        return dp(HANDLE_DP);
-    }
-
-    /** True if a right-edge touch at this height belongs to the panel rather than "back". */
-    boolean claims(float y) {
-        return !locked() && y < screen().y * ZONE;
-    }
-
     private boolean locked() {
         return context.getSystemService(KeyguardManager.class).isKeyguardLocked();
     }
 
     void attach() {
-        handle = new View(context);
-        handle.setOnTouchListener(new View.OnTouchListener() {
-            private float downX;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent ev) {
-                if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    downX = ev.getRawX();
-                } else if (ev.getActionMasked() == MotionEvent.ACTION_MOVE
-                        && downX - ev.getRawX() > dp(OPEN_DRAG_DP)) {
-                    safely(SidePanel.this::open);
-                }
-                return true;
-            }
-        });
-        wm.addView(handle, handleParams());
         applyShadeFlags(!locked());
         IntentFilter screen = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         screen.addAction(Intent.ACTION_SCREEN_ON);
@@ -154,7 +125,6 @@ final class SidePanel {
             public void onConfigurationChanged(Configuration c) {
                 main.post(() -> safely(() -> {
                     close(false);
-                    wm.updateViewLayout(handle, handleParams());
                 }));
             }
 
@@ -208,11 +178,8 @@ final class SidePanel {
         return lp;
     }
 
-    private WindowManager.LayoutParams handleParams() {
-        WindowManager.LayoutParams lp = params(handleWidth(), (int) (screen().y * ZONE),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, "SideQSHandle");
-        lp.gravity = Gravity.TOP | Gravity.RIGHT;
-        return lp;
+    void show() {
+        safely(this::open);
     }
 
     private void open() {

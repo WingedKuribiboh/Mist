@@ -2,9 +2,9 @@ package com.mist.launcher.sidepanel;
 
 import android.app.Activity;
 import android.app.Application;
+import android.graphics.Rect;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Point;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -27,6 +27,7 @@ public class Hook implements IXposedHookLoadPackage {
     private static SidePanel panel;
     private static VolumeOverlay volume;
     private static Banner banner;
+    private static Gestures gestures;
     static AppSwitcher switcher;
     private static Application launcher;
 
@@ -45,6 +46,7 @@ public class Hook implements IXposedHookLoadPackage {
             // Android's own recent-apps screen lives here, behind the swipe-up-and-hold gesture.
             try {
                 replaceOverview(p.classLoader);
+                leaveCorners(p.classLoader);
             } catch (Throwable t) {
                 XposedBridge.log(t);
             }
@@ -95,7 +97,7 @@ public class Hook implements IXposedHookLoadPackage {
         try {
             hookBackGesture(p.classLoader);
         } catch (Throwable t) {
-            // The panel still opens; the back gesture may also fire on the right edge.
+            // Controller shortcuts still work.
             XposedBridge.log(t);
         }
     }
@@ -178,6 +180,7 @@ public class Hook implements IXposedHookLoadPackage {
                         AppSwitcher apps = new AppSwitcher(context);
                         apps.attach();
                         switcher = apps;
+                        gestures = new Gestures(context, created);
                         XposedBridge.log("SideQS: panel attached");
                     } catch (Throwable t) {
                         XposedBridge.log(t);
@@ -226,21 +229,56 @@ public class Hook implements IXposedHookLoadPackage {
     }
 
     /**
-     * Asks SystemUI for the grid when a swipe is judged to mean "recent apps", and blanks Android's
-     * recents screen if it comes to the front.
+     * Swipes up from the two bottom corners are Mist's (back). The launcher is not
+     * shown their upward movement, so it cannot claim them first; sideways ones still reach it.
+     */
+    private void leaveCorners(ClassLoader cl) throws ClassNotFoundException {
+        Class<?> receiver = Class.forName(
+                "com.android.quickstep.TouchInteractionService$$ExternalSyntheticLambda9", false, cl);
+        XposedBridge.hookAllMethods(receiver, "onInputEvent", new XC_MethodHook() {
+            private boolean corner;
+            private float downX, downY;
+
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (launcher == null || !(param.args[0] instanceof MotionEvent)) return;
+                MotionEvent ev = (MotionEvent) param.args[0];
+                if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    Rect screen = launcher.getSystemService(WindowManager.class)
+                            .getMaximumWindowMetrics().getBounds();
+                    downX = ev.getRawX();
+                    downY = ev.getRawY();
+                    corner = Gestures.isCorner(downX, downY, screen.width(), screen.height(),
+                            launcher.getResources().getDisplayMetrics().density);
+                } else if (corner && ev.getActionMasked() == MotionEvent.ACTION_MOVE
+                        && downY - ev.getRawY() >= Math.abs(ev.getRawX() - downX)) {
+                    param.setResult(null);
+                }
+            }
+        });
+    }
+
+    /**
+     * Opens Mist's switcher when a swipe is judged to mean "recent apps". The launcher is told to
+     * put the app back instead, so its animation finishes: a grid drawn over a running one could
+     * strand it when the animated app was closed.
      */
     private void replaceOverview(ClassLoader cl) throws ClassNotFoundException {
-        // The screen is often only started, never resumed, during a swipe, so watch the decision too.
-        XposedBridge.hookAllMethods(Class.forName("com.android.quickstep.GestureState", false, cl),
-                "setEndTarget", new XC_MethodHook() {
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) {
-                        if (launcher == null || !"RECENTS".equals(String.valueOf(param.args[0]))) return;
-                        launcher.sendBroadcast(new Intent(Shortcut.ACTION_OVERVIEW).setPackage(SYSUI)
-                                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND));
-                        XposedBridge.log("SideQS: swipe to recents");
-                    }
-                });
+        Class<?> handler = Class.forName("com.android.quickstep.AbsSwipeUpHandler", false, cl);
+        Class<?> targets = Class.forName(
+                "com.android.quickstep.GestureState$GestureEndTarget", false, cl);
+        XposedBridge.hookAllMethods(handler, "calculateEndTarget", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (launcher == null || !"RECENTS".equals(String.valueOf(param.getResult()))) return;
+                for (Object target : targets.getEnumConstants()) {
+                    if ("LAST_TASK".equals(String.valueOf(target))) param.setResult(target);
+                }
+                launcher.sendBroadcast(new Intent(Shortcut.ACTION_OVERVIEW).setPackage(SYSUI)
+                        .addFlags(Intent.FLAG_RECEIVER_FOREGROUND));
+                XposedBridge.log("SideQS: swipe to recents");
+            }
+        });
         // Lifecycle callbacks rather than a hook on onResume, which this prebuilt app may have inlined.
         XposedBridge.hookAllMethods(Application.class, "attach", new XC_MethodHook() {
             @Override
@@ -256,9 +294,10 @@ public class Hook implements IXposedHookLoadPackage {
         @Override
         public void onActivityResumed(Activity activity) {
             if (!"com.android.quickstep.RecentsActivity".equals(activity.getClass().getName())) return;
-            activity.getWindow().getDecorView().setAlpha(0);
-            activity.sendBroadcast(new Intent(Shortcut.ACTION_OVERVIEW).setPackage(SYSUI));
-            XposedBridge.log("SideQS: recents replaced");
+            // Mist never uses this screen; if closing an app uncovers it, move on to home.
+            activity.startActivity(new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            XposedBridge.log("SideQS: left Android's recents");
         }
 
         @Override
@@ -319,45 +358,27 @@ public class Hook implements IXposedHookLoadPackage {
         XposedBridge.hookAllMethods(recents, "showRecentApps", open);
     }
 
-    /**
-     * Keeps the back gesture away from touches that start in the panel's zone.
-     * On this firmware the handler's onMotionEvent is inlined into its input-event lambda.
-     */
+    /** Takes the whole of SystemUI's back swipe and feeds its touches to Mist's gestures. */
     private void hookBackGesture(ClassLoader cl) throws ClassNotFoundException {
         Class<?> receiver = Class.forName(BACK + "$$ExternalSyntheticLambda1", false, cl);
         XposedBridge.hookAllMethods(receiver, "onInputEvent", new XC_MethodHook() {
-            private boolean swallowing;
-
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
+                // Until Mist's gestures exist, the stock back swipe stays.
+                if (gestures == null || !(param.args[0] instanceof MotionEvent)) return;
                 try {
-                    if (!(param.args[0] instanceof MotionEvent)) return;
-                    MotionEvent ev = (MotionEvent) param.args[0];
-                    int action = ev.getActionMasked();
-                    if (action == MotionEvent.ACTION_DOWN) {
-                        swallowing = inZone(param.thisObject, ev);
+                    for (Field f : param.thisObject.getClass().getDeclaredFields()) {
+                        f.setAccessible(true);
+                        Object handler = f.get(param.thisObject);
+                        if (handler == null || !BACK.equals(handler.getClass().getName())) continue;
+                        gestures.onTouch(handler, (MotionEvent) param.args[0]);
+                        param.setResult(null);
                     }
-                    if (swallowing) param.setResult(null);
                 } catch (Throwable t) {
-                    swallowing = false;
                     XposedBridge.log(t);
                 }
             }
         });
-    }
-
-    private static boolean inZone(Object lambda, MotionEvent ev) throws Exception {
-        if (panel == null) return false;
-        for (Field f : lambda.getClass().getDeclaredFields()) {
-            f.setAccessible(true);
-            Object handler = f.get(lambda);
-            if (handler == null || !BACK.equals(handler.getClass().getName())) continue;
-            Point size = (Point) get(handler, "mDisplaySize");
-            int edge = (Integer) get(handler, "mEdgeWidthRight") + (Integer) get(handler, "mRightInset");
-            return ev.getX() >= size.x - Math.max(edge, panel.handleWidth())
-                    && panel.claims(ev.getY());
-        }
-        return false;
     }
 
     private static Object get(Object o, String name) throws Exception {

@@ -14,7 +14,7 @@ import de.robv.android.xposed.XposedBridge;
 
 /**
  * Runs in system_server, the only place that sees controller buttons while a game has focus.
- * Holding MODIFIER and pressing the right stick toggles the panel; the left stick, the app switcher.
+ * Holding MODIFIER and pressing the right stick toggles the panel; holding Home, the app switcher.
  */
 final class Shortcut {
     static final String ACTION_TOGGLE = "com.mist.launcher.sidepanel.TOGGLE";
@@ -23,9 +23,9 @@ final class Shortcut {
     static final String ACTION_SWITCHER = "com.mist.launcher.sidepanel.SWITCHER";
     /** Sent by the hook inside the app that draws Android's recents screen. */
     static final String ACTION_OVERVIEW = "com.mist.launcher.sidepanel.OVERVIEW";
-    private static final int SWITCH = KeyEvent.KEYCODE_BUTTON_THUMBL;
 
     static void hook(ClassLoader cl) throws ClassNotFoundException {
+        holdHome(cl);
         Class<?> policy = Class.forName(
                 "com.android.server.policy.PhoneWindowManager", false, cl);
         XposedBridge.hookAllMethods(policy, "interceptKeyBeforeQueueing", new XC_MethodHook() {
@@ -39,10 +39,10 @@ final class Shortcut {
                     boolean down = ev.getAction() == KeyEvent.ACTION_DOWN;
                     if (ev.getKeyCode() == MODIFIER) {
                         modifierHeld = down;
-                    } else if (ev.getKeyCode() == TRIGGER || ev.getKeyCode() == SWITCH) {
+                    } else if (ev.getKeyCode() == TRIGGER) {
                         if (down && modifierHeld && ev.getRepeatCount() == 0) {
                             taken = ev.getKeyCode();
-                            send(param.thisObject, taken == TRIGGER ? ACTION_TOGGLE : ACTION_SWITCHER);
+                            send(param.thisObject, ACTION_TOGGLE);
                         }
                         // Returning 0 keeps the press away from the foreground app.
                         if (taken == ev.getKeyCode()) {
@@ -55,6 +55,36 @@ final class Shortcut {
                 }
             }
         });
+    }
+
+    /** Android does nothing on a long press of Home here, so the press is free to use. */
+    private static void holdHome(ClassLoader cl) {
+        XC_MethodHook open = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                try {
+                    Object handler = param.thisObject;
+                    // So that releasing the button does not also go home.
+                    Field consumed = handler.getClass().getDeclaredField("mHomeConsumed");
+                    consumed.setAccessible(true);
+                    consumed.setBoolean(handler, true);
+                    Field outer = handler.getClass().getDeclaredField("this$0");
+                    outer.setAccessible(true);
+                    send(outer.get(handler), ACTION_SWITCHER);
+                    param.setResult(null);
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+            }
+        };
+        try {
+            int found = XposedBridge.hookAllMethods(Class.forName(
+                    "com.android.server.policy.PhoneWindowManager$DisplayHomeButtonHandler",
+                    false, cl), "handleLongPressOnHome", open).size();
+            XposedBridge.log("SideQS: hold-Home hooks " + found);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
     }
 
     private static void send(Object policy, String action) throws ReflectiveOperationException {

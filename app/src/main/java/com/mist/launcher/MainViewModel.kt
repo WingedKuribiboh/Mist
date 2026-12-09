@@ -196,6 +196,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var sidebarOpen by mutableStateOf(false)
         private set
+    /** The menu while it is up, so that the controller can drive it. */
+    var sideMenu: com.mist.launcher.sidepanel.MenuView? = null
 
     fun openSidebar() {
         if (overlays.isEmpty()) sidebarOpen = true
