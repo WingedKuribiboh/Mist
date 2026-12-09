@@ -146,6 +146,36 @@ final class Notifications {
         highlight();
     }
 
+    /**
+     * The sending app's own icon, in colour. Android's own notices all share one dull icon, so
+     * those keep their symbol, in the notification's colour on a circle of it.
+     */
+    static void icon(Context context, StatusBarNotification n, ImageView view) {
+        String pkg = n.getPackageName();
+        if (!pkg.equals("android") && !pkg.equals("com.android.systemui")) {
+            try {
+                view.setImageDrawable(context.getPackageManager().getApplicationIcon(pkg));
+                return;
+            } catch (PackageManager.NameNotFoundException e) {
+                XposedBridge.log(e);
+            }
+        }
+        Icon small = n.getNotification().getSmallIcon();
+        Drawable symbol = small == null ? null : small.loadDrawable(context);
+        if (symbol == null) return;
+        int color = n.getNotification().color != 0
+                ? n.getNotification().color | 0xFF000000 : Style.ACCENT_DEEP;
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(color);
+        view.setBackground(circle);
+        symbol = symbol.mutate();
+        symbol.setTint(0xFFFFFFFF);
+        view.setImageDrawable(symbol);
+        int inset = Math.round(5 * context.getResources().getDisplayMetrics().density);
+        view.setPadding(inset, inset, inset, inset);
+    }
+
     /** Newest first. A group's summary is left out when its members are listed. */
     private List<StatusBarNotification> load() {
         List<StatusBarNotification> result = new ArrayList<>();
@@ -179,14 +209,8 @@ final class Notifications {
         card.setPadding(dp(12), dp(10), dp(4), dp(10));
 
         ImageView icon = new ImageView(context);
-        Icon small = n.getNotification().getSmallIcon();
-        Drawable drawable = small == null ? null : small.loadDrawable(context);
-        if (drawable != null) {
-            drawable = drawable.mutate();
-            drawable.setTint(Style.TEXT);
-            icon.setImageDrawable(drawable);
-        }
-        card.addView(icon, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        icon(context, n, icon);
+        card.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
 
         LinearLayout texts = new LinearLayout(context);
         texts.setOrientation(LinearLayout.VERTICAL);

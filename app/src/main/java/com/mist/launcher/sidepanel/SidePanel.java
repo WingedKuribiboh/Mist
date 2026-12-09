@@ -44,13 +44,10 @@ import java.util.function.Supplier;
 
 import de.robv.android.xposed.XposedBridge;
 
-/** An edge handle plus a slide-in, Steam-style quick access menu that drives SystemUI's own QS tiles. */
+/** A slide-in, Steam-style quick access menu that drives SystemUI's own QS tiles. */
 @android.annotation.TargetApi(33)
 final class SidePanel {
     /** Share of the screen height, from the top, that opens the panel. The rest stays "back". */
-    private static final float ZONE = 0.60f;
-    private static final int HANDLE_DP = 16;
-    private static final int OPEN_DRAG_DP = 24;
     private static final int PANEL_DP = 360;
     private static final int RAIL_DP = 56;
     // WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL (hidden; SystemUI may use it).
@@ -66,7 +63,6 @@ final class SidePanel {
 
     private final List<Tab> tabs = new ArrayList<>();
 
-    private View handle;
     private FrameLayout root;
     private View sheet;
     private View notesView;
@@ -85,6 +81,7 @@ final class SidePanel {
     private final Brightness brightness;
     private static final String BRIGHTNESS = "mist:brightness";
     private static final String SETTINGS = "mist:settings";
+    private static final String APPS = "mist:apps";
     private int ticks;
     private int pressed;
 
@@ -106,36 +103,11 @@ final class SidePanel {
         return p;
     }
 
-    int handleWidth() {
-        return dp(HANDLE_DP);
-    }
-
-    /** True if a right-edge touch at this height belongs to the panel rather than "back". */
-    boolean claims(float y) {
-        return !locked() && y < screen().y * ZONE;
-    }
-
     private boolean locked() {
         return context.getSystemService(KeyguardManager.class).isKeyguardLocked();
     }
 
     void attach() {
-        handle = new View(context);
-        handle.setOnTouchListener(new View.OnTouchListener() {
-            private float downX;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent ev) {
-                if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    downX = ev.getRawX();
-                } else if (ev.getActionMasked() == MotionEvent.ACTION_MOVE
-                        && downX - ev.getRawX() > dp(OPEN_DRAG_DP)) {
-                    safely(SidePanel.this::open);
-                }
-                return true;
-            }
-        });
-        wm.addView(handle, handleParams());
         applyShadeFlags(!locked());
         IntentFilter screen = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         screen.addAction(Intent.ACTION_SCREEN_ON);
@@ -153,7 +125,6 @@ final class SidePanel {
             public void onConfigurationChanged(Configuration c) {
                 main.post(() -> safely(() -> {
                     close(false);
-                    wm.updateViewLayout(handle, handleParams());
                 }));
             }
 
@@ -207,11 +178,8 @@ final class SidePanel {
         return lp;
     }
 
-    private WindowManager.LayoutParams handleParams() {
-        WindowManager.LayoutParams lp = params(handleWidth(), (int) (screen().y * ZONE),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, "SideQSHandle");
-        lp.gravity = Gravity.TOP | Gravity.RIGHT;
-        return lp;
+    void show() {
+        safely(this::open);
     }
 
     private void open() {
@@ -392,6 +360,7 @@ final class SidePanel {
         if (!tabs.isEmpty()) {
             List<Row> system = tabs.get(0).rows;
             system.add(0, new Row(null, BRIGHTNESS));
+            system.add(new Row(null, APPS));
             system.add(new Row(null, SETTINGS));
         }
         addTab("Controller", "controllerStyle", bySpec,
@@ -803,7 +772,7 @@ final class SidePanel {
                 knob.setBackground(dot);
                 toggle.addView(knob);
                 view.addView(toggle, new LinearLayout.LayoutParams(dp(36), dp(20)));
-            } else if (leavesPanel(spec) || spec.equals(SETTINGS)) {
+            } else if (leavesPanel(spec) || spec.equals(SETTINGS) || spec.equals(APPS)) {
                 TextView chevron = text(20, Style.DIM);
                 chevron.setText("\u203A");
                 view.addView(chevron);
@@ -909,6 +878,11 @@ final class SidePanel {
 
         void click() {
             if (slider != null) return;
+            if (spec.equals(APPS)) {
+                close(false);
+                if (Hook.switcher != null) Hook.switcher.toggle();
+                return;
+            }
             if (spec.equals(SETTINGS)) {
                 settings();
                 return;
@@ -924,6 +898,10 @@ final class SidePanel {
         }
 
         void settings() {
+            if (spec.equals(APPS)) {
+                click();
+                return;
+            }
             close(false);
             if (tile == null) {
                 context.startActivity(new Intent(spec.equals(BRIGHTNESS)
@@ -937,10 +915,11 @@ final class SidePanel {
         void bind() {
             if (tile == null) {
                 boolean light = spec.equals(BRIGHTNESS);
-                label.setText(light ? "Brightness" : "Android settings");
+                label.setText(light ? "Brightness" : spec.equals(APPS) ? "Switch apps" : "Android settings");
                 value.setVisibility(View.GONE);
                 icon.setImageDrawable(light ? Brightness.icon(context)
-                        : context.getDrawable(android.R.drawable.ic_menu_preferences));
+                        : context.getDrawable(spec.equals(APPS) ? android.R.drawable.ic_menu_sort_by_size
+                        : android.R.drawable.ic_menu_preferences));
                 icon.setImageTintList(ColorStateList.valueOf(Style.TEXT));
                 if (light) slider.set(brightness.names(), brightness.current());
                 return;

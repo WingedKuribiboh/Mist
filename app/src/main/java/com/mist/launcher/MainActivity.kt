@@ -86,6 +86,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (openRequestedSection(intent)) return
+        // The left-edge swipe, passed on by the system module.
+        if (intent.getBooleanExtra("mist.menu", false)) {
+            if (!vm.sidebarOpen) vm.toggleSidebar()
+            return
+        }
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                 // Home pressed while Mist is already showing: that is the menu button.
@@ -125,6 +130,7 @@ class MainActivity : ComponentActivity() {
 
     // The d-pad and left stick are turned into focus movement by Android itself.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (vm.sidebarOpen && vm.sideMenu?.handleKey(event) == true) return true
         val swap = vm.data.settings.swapAB
         val confirm = if (swap) KeyEvent.KEYCODE_BUTTON_B else KeyEvent.KEYCODE_BUTTON_A
         val cancel = if (swap) KeyEvent.KEYCODE_BUTTON_A else KeyEvent.KEYCODE_BUTTON_B

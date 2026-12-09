@@ -4,6 +4,7 @@ import android.app.AlarmManager;
 import android.app.NotificationManager;
 import android.bluetooth.BluetoothAdapter;
 import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Canvas;
@@ -46,6 +47,18 @@ public final class StatusStrip extends View {
         Icon(String label) {
             this.label = label;
         }
+    }
+
+    /** The strip in its dark pill: the one used on the launcher and over other apps. */
+    public static StatusStrip pill(Context context) {
+        StatusStrip strip = new StatusStrip(context);
+        float dp = context.getResources().getDisplayMetrics().density;
+        GradientDrawable back = new GradientDrawable();
+        back.setColor(0x99000000);
+        back.setCornerRadius(12 * dp);
+        strip.setBackground(back);
+        strip.setPadding(Math.round(10 * dp), Math.round(3 * dp), Math.round(10 * dp), Math.round(3 * dp));
+        return strip;
     }
 
     private static volatile Set<String> hidden = Collections.emptySet();

@@ -1,0 +1,496 @@
+package com.mist.launcher.sidepanel;
+
+import android.app.ActivityManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.ColorSpace;
+import android.graphics.Outline;
+import android.graphics.PixelFormat;
+import android.graphics.Point;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.hardware.HardwareBuffer;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+
+import de.robv.android.xposed.XposedBridge;
+
+/** Recent apps as a grid in the launcher's style. Runs in SystemUI, which may list and move tasks. */
+@android.annotation.TargetApi(33)
+final class AppSwitcher {
+    private static final int COLUMNS = 3;
+    private static final float SELECTED_SCALE = 1.04f;
+    // WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL (hidden; SystemUI may use it).
+    private static final int WINDOW_TYPE = 2024;
+
+    private final Context context;
+    private final WindowManager wm;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Handler worker;
+    private final List<Task> tasks = new ArrayList<>();
+
+    private FrameLayout root;
+    private LinearLayout grid;
+    private TextView empty;
+    private int selected;
+    private int pressed;
+    /** Opened over Android's recents screen, which must not be what is left behind. */
+
+    private static final class Task {
+        int id;
+        String pkg;
+        CharSequence label;
+        Drawable icon;
+        View card;
+    }
+
+    AppSwitcher(Context context) {
+        this.context = context;
+        this.wm = context.getSystemService(WindowManager.class);
+        HandlerThread thread = new HandlerThread("MistSwitcher");
+        thread.start();
+        this.worker = new Handler(thread.getLooper());
+    }
+
+    /** Listens for the controller shortcut, which arrives from system_server. */
+    void attach() {
+        context.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                safely(AppSwitcher.this::toggle);
+            }
+        }, new IntentFilter(Shortcut.ACTION_SWITCHER), "android.permission.STATUS_BAR_SERVICE",
+                main, Context.RECEIVER_EXPORTED);
+        // From the app holding Android's recents screen; STATUS_BAR is a system-only permission.
+        context.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                safely(() -> {
+                    if (root != null) return;
+                    open();
+                });
+            }
+        }, new IntentFilter(Shortcut.ACTION_OVERVIEW), "android.permission.STATUS_BAR",
+                main, Context.RECEIVER_EXPORTED);
+        context.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                safely(AppSwitcher.this::close);
+            }
+        }, new IntentFilter(Intent.ACTION_SCREEN_OFF));
+    }
+
+    /** Opens it if it is not already up. */
+    void show() {
+        main.post(() -> safely(() -> {
+            if (root != null) return;
+            open();
+        }));
+    }
+
+    /** May be called from any thread. */
+    void toggle() {
+        main.post(() -> safely(() -> {
+            if (root != null) {
+                close();
+            } else {
+                open();
+            }
+        }));
+    }
+
+    private int dp(int v) {
+        return Math.round(v * context.getResources().getDisplayMetrics().density);
+    }
+
+    private void open() {
+        ThemeProvider.apply(context);
+        load();
+        selected = 0;
+        pressed = 0;
+
+        root = new FrameLayout(context) {
+            @Override
+            public boolean dispatchKeyEvent(KeyEvent ev) {
+                if (handleKey(ev)) return true;
+                return super.dispatchKeyEvent(ev);
+            }
+        };
+        root.setBackground(Style.backdrop());
+
+        ScrollView scroller = new ScrollView(context);
+        scroller.setVerticalScrollBarEnabled(false);
+        grid = new LinearLayout(context);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(dp(Style.MARGIN - 6), dp(52), dp(Style.MARGIN - 6), dp(44));
+        grid.setClipChildren(false);
+        grid.setClipToPadding(false);
+        scroller.setClipToPadding(false);
+        scroller.addView(grid);
+        root.addView(scroller);
+
+        empty = text(14, Style.DIM);
+        empty.setText("No recent apps");
+        root.addView(empty, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        // The same pills as a launcher screen: title, status, button hints.
+        TextView title = text(15, Style.TEXT);
+        title.setText("SWITCH APPS");
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setLetterSpacing(0.1f);
+        pill(title);
+        root.addView(title, corner(Gravity.TOP | Gravity.LEFT, 8));
+        StatusStrip status = new StatusStrip(context);
+        pill(status);
+        root.addView(status, corner(Gravity.TOP | Gravity.RIGHT, 8));
+        TextView hints = text(11, Style.TEXT);
+        hints.setText("A Switch    X Close    Y Close all    B Back");
+        pill(hints);
+        root.addView(hints, corner(Gravity.BOTTOM | Gravity.LEFT, 6));
+
+        fill();
+        // On the whole window, or Android lays its white focus haze over it.
+        disableFocus(root);
+
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                WINDOW_TYPE, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT);
+        lp.setFitInsetsTypes(0);
+        lp.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        lp.setTitle("MistSwitcher");
+        wm.addView(root, lp);
+        Cues.play(Cues.Cue.OPEN);
+        enterCards();
+        root.setAlpha(0);
+        root.animate().alpha(1).setDuration(180).start();
+    }
+
+    /** The cards settle into place one after another. */
+    private void enterCards() {
+        for (int i = 0; i < tasks.size(); i++) {
+            View card = tasks.get(i).card;
+            float size = i == selected ? SELECTED_SCALE : 1f;
+            card.setAlpha(0);
+            card.setTranslationY(dp(18));
+            card.setScaleX(size * 0.94f);
+            card.setScaleY(size * 0.94f);
+            card.animate().alpha(1).translationY(0).scaleX(size).scaleY(size)
+                    .setStartDelay(Math.min(i, 8) * 22L).setDuration(240)
+                    .setInterpolator(new DecelerateInterpolator(2f)).start();
+        }
+    }
+
+    private void pill(View v) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(0x99000000);
+        d.setCornerRadius(dp(12));
+        v.setBackground(d);
+        v.setPadding(dp(10), dp(4), dp(10), dp(4));
+    }
+
+    private FrameLayout.LayoutParams corner(int gravity, int edge) {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, gravity);
+        lp.setMargins(dp(Style.MARGIN), dp(edge), dp(Style.MARGIN), dp(edge));
+        return lp;
+    }
+
+    private void close() {
+        if (root == null) return;
+        final View closing = root;
+        root = null;
+        Cues.play(Cues.Cue.BACK);
+        closing.animate().alpha(0).setDuration(150)
+                .withEndAction(() -> safely(() -> wm.removeView(closing))).start();
+    }
+
+    /** Newest first, without the launcher itself or system screens. */
+    private void load() {
+        tasks.clear();
+        try {
+            Class<?> atm = Class.forName("android.app.ActivityTaskManager");
+            Object manager = atm.getMethod("getInstance").invoke(null);
+            List<?> recent = (List<?>) atm.getMethod("getRecentTasks", int.class, int.class, int.class)
+                    .invoke(manager, 24, ActivityManager.RECENT_IGNORE_UNAVAILABLE, 0);
+            PackageManager pm = context.getPackageManager();
+            ResolveInfo home = pm.resolveActivity(
+                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0);
+            String homePackage = home == null ? "" : home.activityInfo.packageName;
+            for (Object o : recent) {
+                ActivityManager.RecentTaskInfo info = (ActivityManager.RecentTaskInfo) o;
+                if (info.baseIntent.getComponent() == null) continue;
+                String pkg = info.baseIntent.getComponent().getPackageName();
+                if (pkg.equals(homePackage) || pkg.equals("com.android.systemui")
+                        || pkg.equals("com.android.launcher3")
+                        || info.baseIntent.hasCategory(Intent.CATEGORY_HOME)) {
+                    continue;
+                }
+                Task task = new Task();
+                task.id = info.taskId;
+                task.pkg = pkg;
+                try {
+                    task.label = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
+                    task.icon = pm.getApplicationIcon(pkg);
+                } catch (PackageManager.NameNotFoundException e) {
+                    continue;
+                }
+                tasks.add(task);
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+    }
+
+    private void fill() {
+        grid.removeAllViews();
+        empty.setVisibility(tasks.isEmpty() ? View.VISIBLE : View.GONE);
+        Point screen = new Point();
+        context.getDisplay().getRealSize(screen);
+        int cardWidth = (screen.x - 2 * dp(Style.MARGIN - 6)) / COLUMNS - 2 * dp(6);
+        int pictureHeight = cardWidth * screen.y / screen.x;
+        LinearLayout row = null;
+        for (int i = 0; i < tasks.size(); i++) {
+            if (i % COLUMNS == 0) {
+                row = new LinearLayout(context);
+                row.setClipChildren(false);
+                grid.addView(row);
+            }
+            Task task = tasks.get(i);
+            task.card = card(task, pictureHeight);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(dp(6), dp(6), dp(6), dp(6));
+            row.addView(task.card, lp);
+        }
+        highlight();
+    }
+
+    private View card(Task task, int pictureHeight) {
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(4), dp(4), dp(4), dp(4));
+
+        ImageView picture = new ImageView(context);
+        picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        picture.setBackgroundColor(0xFF05070A);
+        picture.setClipToOutline(true);
+        picture.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline outline) {
+                outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(Style.RADIUS - 2));
+            }
+        });
+        card.addView(picture, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, pictureHeight - dp(4)));
+        worker.post(() -> {
+            Bitmap shot = snapshot(task.id);
+            if (shot != null) main.post(() -> picture.setImageBitmap(shot));
+        });
+
+        LinearLayout name = new LinearLayout(context);
+        name.setGravity(Gravity.CENTER_VERTICAL);
+        name.setPadding(dp(6), dp(6), dp(6), dp(2));
+        ImageView icon = new ImageView(context);
+        icon.setImageDrawable(task.icon);
+        name.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        TextView label = text(13, Style.TEXT);
+        label.setText(task.label);
+        label.setPadding(dp(8), 0, 0, 0);
+        name.addView(label);
+        card.addView(name);
+
+        card.setOnClickListener(v -> safely(() -> {
+            selected = tasks.indexOf(task);
+            switchTo();
+        }));
+        return card;
+    }
+
+    /** The last picture the system took of a task. */
+    private static Bitmap snapshot(int taskId) {
+        try {
+            Object service = service();
+            for (Method m : service.getClass().getMethods()) {
+                if (!m.getName().equals("getTaskSnapshot")) continue;
+                Object[] args = new Object[m.getParameterTypes().length];
+                args[0] = taskId;
+                for (int i = 1; i < args.length; i++) args[i] = false;
+                Object snapshot = m.invoke(service, args);
+                if (snapshot == null) return null;
+                HardwareBuffer buffer = (HardwareBuffer)
+                        snapshot.getClass().getMethod("getHardwareBuffer").invoke(snapshot);
+                ColorSpace space = (ColorSpace)
+                        snapshot.getClass().getMethod("getColorSpace").invoke(snapshot);
+                if (buffer == null) return null;
+                // SystemUI's windows may draw in software, which cannot show a hardware bitmap.
+                Bitmap wrapped = Bitmap.wrapHardwareBuffer(buffer, space);
+                return wrapped == null ? null : wrapped.copy(Bitmap.Config.ARGB_8888, false);
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+        return null;
+    }
+
+    private static Object service() throws ReflectiveOperationException {
+        return Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
+    }
+
+    private void highlight() {
+        for (int i = 0; i < tasks.size(); i++) {
+            View card = tasks.get(i).card;
+            boolean current = i == selected;
+            GradientDrawable plain = new GradientDrawable();
+            plain.setColor(Style.CARD);
+            plain.setCornerRadius(dp(Style.RADIUS));
+            card.setBackground(current ? Style.focused(context, Style.CARD, Style.RADIUS) : plain);
+            float size = current ? SELECTED_SCALE : 1f;
+            card.animate().scaleX(size).scaleY(size).setStartDelay(0).setDuration(130)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+            if (current) {
+                // Room above and below, so the floating pills do not cover the selection.
+                card.post(() -> card.requestRectangleOnScreen(
+                        new Rect(0, -dp(52), card.getWidth(), card.getHeight() + dp(44))));
+            }
+        }
+    }
+
+    private boolean handleKey(KeyEvent ev) {
+        int key = ev.getKeyCode();
+        boolean arrow = key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN
+                || key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
+        if (!arrow && !KeyEvent.isGamepadButton(key) && key != KeyEvent.KEYCODE_BACK
+                && key != KeyEvent.KEYCODE_DPAD_CENTER && key != KeyEvent.KEYCODE_ENTER) {
+            return false;
+        }
+        if (root == null) return true;
+        if (ev.getAction() == KeyEvent.ACTION_DOWN) {
+            if (ev.getRepeatCount() == 0) pressed = key;
+            if (arrow) safely(() -> move(key));
+        } else if (ev.getAction() == KeyEvent.ACTION_UP && key == pressed) {
+            pressed = 0;
+            safely(() -> press(key));
+        }
+        return true;
+    }
+
+    private void move(int key) {
+        int step = key == KeyEvent.KEYCODE_DPAD_LEFT ? -1
+                : key == KeyEvent.KEYCODE_DPAD_RIGHT ? 1
+                : key == KeyEvent.KEYCODE_DPAD_UP ? -COLUMNS : COLUMNS;
+        int next = selected + step;
+        // Down onto a short last row lands on its end.
+        if (key == KeyEvent.KEYCODE_DPAD_DOWN && next >= tasks.size()
+                && selected / COLUMNS < (tasks.size() - 1) / COLUMNS) {
+            next = tasks.size() - 1;
+        }
+        if (next < 0 || next >= tasks.size()) return;
+        selected = next;
+        Cues.play(Cues.Cue.MOVE);
+        highlight();
+    }
+
+    private void press(int key) {
+        if (key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_BACK) {
+            close();
+        } else if (key == KeyEvent.KEYCODE_BUTTON_A || key == KeyEvent.KEYCODE_DPAD_CENTER
+                || key == KeyEvent.KEYCODE_ENTER) {
+            switchTo();
+        } else if (key == KeyEvent.KEYCODE_BUTTON_X) {
+            if (selected < tasks.size()) {
+                remove(tasks.remove(selected));
+                selected = Math.max(0, Math.min(selected, tasks.size() - 1));
+                Cues.play(Cues.Cue.SELECT);
+                fill();
+                disableFocus(grid);
+            }
+        } else if (key == KeyEvent.KEYCODE_BUTTON_Y) {
+            for (Task task : tasks) remove(task);
+            tasks.clear();
+            Cues.play(Cues.Cue.SELECT);
+            fill();
+        }
+    }
+
+    private void switchTo() {
+        if (selected >= tasks.size()) return;
+        Task task = tasks.get(selected);
+        close();
+        try {
+            Object service = service();
+            service.getClass().getMethod("startActivityFromRecents", int.class, Bundle.class)
+                    .invoke(service, task.id, null);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+            // A task left over from before a restart can be gone; start the app afresh.
+            Intent launch = context.getPackageManager().getLaunchIntentForPackage(task.pkg);
+            if (launch != null) context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
+    }
+
+    private static void remove(Task task) {
+        try {
+            Object service = service();
+            service.getClass().getMethod("removeTask", int.class).invoke(service, task.id);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+    }
+
+    private TextView text(int sp, int color) {
+        TextView t = new TextView(context);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        return t;
+    }
+
+    private static void disableFocus(View v) {
+        v.setFocusable(false);
+        v.setDefaultFocusHighlightEnabled(false);
+        if (v instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) v;
+            group.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            for (int i = 0; i < group.getChildCount(); i++) disableFocus(group.getChildAt(i));
+        }
+    }
+
+    private static void safely(Runnable r) {
+        try {
+            r.run();
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+    }
+}

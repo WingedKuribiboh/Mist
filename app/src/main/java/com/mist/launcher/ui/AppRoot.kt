@@ -77,6 +77,7 @@ fun AppRoot(vm: MainViewModel) = MistTheme {
         Sounds.enabled = settings.uiSounds
         com.mist.launcher.sidepanel.Ambient.setWanted(settings.ambient)
         Palette.oled = settings.oled
+        com.mist.launcher.sidepanel.Style.oled(settings.oled)
         com.mist.launcher.sidepanel.StatusStrip.hide(settings.hiddenIcons)
         MenuOverlayService.enabled = settings.appMenuOverlay
         appContext.getSharedPreferences("mist_overlay", android.content.Context.MODE_PRIVATE).edit()
@@ -172,48 +173,19 @@ private fun Sidebar(vm: MainViewModel) {
                 .focusProperties { canFocus = false }
                 .clickable(remember { MutableInteractionSource() }, indication = null) { vm.closeSidebar() },
         ) {
-            val selectedRequester = remember { FocusRequester() }
-            LaunchedEffect(Unit) {
-                withFrameNanos { }
-                runCatching { selectedRequester.requestFocus() }
-            }
-            Column(
-                Modifier.animateEnterExit(
+            // The same view that is shown over other apps.
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { context ->
+                    com.mist.launcher.sidepanel.MenuView(
+                        context, vm.section.name, vm.data.settings.swapAB,
+                        { vm.go(Section.valueOf(it)) }, { vm.toggleSidebar() },
+                    ).also { vm.sideMenu = it }
+                },
+                modifier = Modifier.animateEnterExit(
                     enter = slideInHorizontally(tween(240, easing = LinearOutSlowInEasing)) { -it },
                     exit = slideOutHorizontally(tween(190, easing = FastOutLinearInEasing)) { -it },
-                ).width(304.dp).fillMaxHeight().background(Brush.verticalGradient(listOf(Palette.bgTop, Palette.bg)))
-                    .pointerInput(Unit) { detectTapGestures { } }
-                    .focusProperties { exit = { if (vm.sidebarOpen) FocusRequester.Cancel else FocusRequester.Default } }
-                    .focusGroup(),
-            ) {
-                Column(
-                    Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-                ) {
-                    Section.entries.forEach { section ->
-                        val selected = vm.section == section
-                        val icon = when (section) {
-                            Section.HOME -> Icons.Filled.Home
-                            Section.LIBRARY -> Icons.Filled.List
-                            Section.SETTINGS -> Icons.Filled.Settings
-                            Section.DISCORD -> Icons.Filled.Email
-                            Section.STORE -> Icons.Filled.ShoppingCart
-                        }
-                        Focusable(
-                            onClick = { vm.go(section) },
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
-                            requester = if (selected) selectedRequester else null,
-                            grow = 1f,
-                        ) { focused ->
-                            Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(icon, section.label, Modifier.size(20.dp), tint = if (selected) Palette.accent else if (focused) Color.White else Palette.dim)
-                                Text(section.label, Modifier.padding(start = 12.dp), color = Palette.text, fontSize = 15.sp, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-                MenuHints("A Select    B Close")
-            }
+                ).width(com.mist.launcher.sidepanel.MenuView.WIDTH_DP.dp).fillMaxHeight(),
+            )
         }
     }
 }
@@ -237,10 +209,7 @@ private fun TopBar(vm: MainViewModel) {
         Spacer(Modifier.weight(1f))
         DownloadsPill(vm)
         // A dark pill keeps the status readable over bright hero art.
-        androidx.compose.ui.viewinterop.AndroidView(
-            factory = { com.mist.launcher.sidepanel.StatusStrip(it) },
-            modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 3.dp),
-        )
+        androidx.compose.ui.viewinterop.AndroidView(factory = { com.mist.launcher.sidepanel.StatusStrip.pill(it) })
     }
 }
 
