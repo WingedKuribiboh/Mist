@@ -41,6 +41,8 @@ final class Swipes {
     private boolean up;
     private boolean sideways;
     private boolean done;
+    private RecentsAnim anim;
+    private boolean wantHome;
     private float downX, downY, restX, restY;
 
     Swipes(Context context) {
@@ -88,6 +90,8 @@ final class Swipes {
                 context.getSystemService(DisplayManager.class)
                         .getDisplay(Display.DEFAULT_DISPLAY).getRealSize(screen);
                 up = sideways = done = false;
+                anim = null;
+                wantHome = false;
                 downX = restX = x;
                 downY = restY = y;
                 tracking = y > screen.y - dp(32) && x >= dp(110) && x <= screen.x - dp(110)
@@ -100,9 +104,13 @@ final class Swipes {
                 if (!up && !sideways) {
                     float rise = downY - y;
                     float run = Math.abs(x - downX);
-                    if (rise > slop && rise >= run) up = pilfer();
+                    if (rise > slop && rise >= run) {
+                        up = pilfer();
+                        if (up) startAnimation();
+                    }
                     else if (run > slop * 2 && run > rise) sideways = pilfer();
                 }
+                if (up && anim != null) anim.drag(downY - y, x - downX);
                 // A finger that stops moving, well up the screen, is asking for the switcher.
                 if (up && (Math.abs(x - restX) > slop || Math.abs(y - restY) > slop)) {
                     restX = x;
@@ -115,7 +123,11 @@ final class Swipes {
             case MotionEvent.ACTION_UP:
                 main.removeCallbacks(held);
                 if (tracking && !done) {
-                    if (up && downY - y > dp(40)) goHome();
+                    if (up && downY - y > dp(40)) {
+                        wantHome = true;
+                        if (anim != null && anim.alive()) anim.commit();
+                        else goHome();
+                    } else if (up && anim != null) anim.cancel();
                     else if (sideways && Math.abs(x - downX) > dp(60)) previousApp();
                 }
                 tracking = false;
@@ -123,6 +135,7 @@ final class Swipes {
             case MotionEvent.ACTION_CANCEL:
             case MotionEvent.ACTION_POINTER_DOWN:
                 main.removeCallbacks(held);
+                if (tracking && anim != null) anim.cancel();
                 tracking = false;
                 break;
             default:
@@ -132,6 +145,7 @@ final class Swipes {
 
     private void hold() {
         done = true;
+        if (anim != null) anim.abort();
         vibrate();
         // SystemUI draws the switcher; only holders of STATUS_BAR are heeded.
         context.sendBroadcast(new Intent("com.mist.launcher.sidepanel.OVERVIEW")
@@ -145,6 +159,20 @@ final class Swipes {
             vibrator.vibrate(android.os.VibrationEffect.createPredefined(
                     android.os.VibrationEffect.EFFECT_TICK));
         }
+    }
+
+    /** Starts moving the app's window with the finger, unless Mist itself is what is in front. */
+    private void startAnimation() {
+        List<ActivityManager.RecentTaskInfo> tasks = recent();
+        if (tasks.isEmpty() || MIST.equals(packageOf(tasks.get(0)))) return;
+        Point screen = new Point();
+        context.getSystemService(DisplayManager.class)
+                .getDisplay(Display.DEFAULT_DISPLAY).getRealSize(screen);
+        RecentsAnim started = new RecentsAnim(screen.x, screen.y, played -> {
+            // If the window could not be moved, home still has to be reached.
+            if (!played && wantHome) goHome();
+        });
+        if (started.begin(context)) anim = started;
     }
 
     private boolean pilfer() {
