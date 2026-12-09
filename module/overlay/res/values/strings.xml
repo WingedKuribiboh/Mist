@@ -1,0 +1,3 @@
+<resources>
+    <string name="config_recentsComponentName" translatable="false">com.mist.launcher/com.mist.launcher.recents.RecentsActivity</string>
+</resources>

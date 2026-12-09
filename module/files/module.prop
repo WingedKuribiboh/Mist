@@ -1,0 +1,6 @@
+id=mist_system
+name=Mist system recents
+version=0.1
+versionCode=1
+author=WingedKuribiboh
+description=Installs Mist as the system recents app. Turns itself off if that fails.
