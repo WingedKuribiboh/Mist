@@ -445,11 +445,22 @@ final class AppSwitcher {
     private void switchTo() {
         if (selected >= tasks.size()) return;
         Task task = tasks.get(selected);
+        // The app grows out of its card.
+        Bundle options = null;
+        try {
+            int[] at = new int[2];
+            task.card.getLocationOnScreen(at);
+            options = android.app.ActivityOptions.makeScaleUpAnimation(task.card, 0, 0,
+                    Math.round(task.card.getWidth() * task.card.getScaleX()),
+                    Math.round(task.card.getHeight() * task.card.getScaleY())).toBundle();
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
         close();
         try {
             Object service = service();
             service.getClass().getMethod("startActivityFromRecents", int.class, Bundle.class)
-                    .invoke(service, task.id, null);
+                    .invoke(service, task.id, options);
         } catch (Throwable t) {
             XposedBridge.log(t);
             // A task left over from before a restart can be gone; start the app afresh.
