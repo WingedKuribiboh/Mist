@@ -42,6 +42,7 @@ final class RecentsAnim {
     private static final java.util.LinkedHashMap<Integer, android.hardware.HardwareBuffer> PICTURES =
             new java.util.LinkedHashMap<>();
 
+    private float shownScale = 1f, shownX, shownY;
     private boolean side;
     private int neighborId;
     private Runnable launch;
@@ -276,6 +277,46 @@ final class RecentsAnim {
         else settle(0f, false);
     }
 
+    /**
+     * The app shrinks to where the first card of the switcher will be; {@code shown} then brings the
+     * switcher up, and the window is let go once that has covered it.
+     */
+    boolean intoCard(Runnable shown) {
+        if (dead || ending || !ready || side) return false;
+        ending = true;
+        float fromScale = shownScale, fromX = shownX, fromY = shownY;
+        float toScale = 0.3125f, toX = width * 0.0198f, toY = height * 0.1204f;
+        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(170);
+        anim.setInterpolator(new DecelerateInterpolator(1.6f));
+        anim.addUpdateListener(a -> {
+            float f = (float) a.getAnimatedValue();
+            if (app == null || !app.leash.isValid()) return;
+            float scale = fromScale + (toScale - fromScale) * f;
+            SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+            t.setScale(app.leash, scale, scale);
+            t.setPosition(app.leash, fromX + (toX - fromX) * f, fromY + (toY - fromY) * f);
+            t.setAlpha(app.leash, 1f);
+            corners(t, app.leash, 28f * scale);
+            t.apply();
+            t.close();
+        });
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                shown.run();
+                main.postDelayed(() -> {
+                    if (!dead) {
+                        show(0f, 0f);
+                        finish(false);
+                    }
+                }, 380);
+            }
+        });
+        anim.start();
+        return true;
+    }
+
     /** Back to the app at once, for when something else is about to be drawn over it. */
     void abort() {
         if (dead) return;
@@ -329,9 +370,12 @@ final class RecentsAnim {
         float cy = height / 2f - Math.min(p, 1f) * height * 0.16f;
         float alpha = p <= 0.9f ? 1f : Math.max(0f, 1f - (p - 0.9f) / (END - 0.9f));
         if (p > 1f) scale -= (p - 1f) * 0.5f;
+        shownScale = scale;
+        shownX = cx - width * scale / 2f;
+        shownY = cy - height * scale / 2f;
         SurfaceControl.Transaction t = new SurfaceControl.Transaction();
         t.setScale(app.leash, scale, scale);
-        t.setPosition(app.leash, cx - width * scale / 2f, cy - height * scale / 2f);
+        t.setPosition(app.leash, shownX, shownY);
         t.setAlpha(app.leash, alpha);
         corners(t, app.leash, 28f * Math.min(p * 3f, 1f) * scale);
         t.apply();

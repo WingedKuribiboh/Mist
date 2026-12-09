@@ -153,8 +153,13 @@ final class Swipes {
 
     private void hold() {
         done = true;
-        if (anim != null) anim.abort();
         vibrate();
+        if (anim != null && anim.intoCard(this::showSwitcher)) return;
+        if (anim != null) anim.abort();
+        showSwitcher();
+    }
+
+    private void showSwitcher() {
         // SystemUI draws the switcher; only holders of STATUS_BAR are heeded.
         context.sendBroadcast(new Intent("com.mist.launcher.sidepanel.OVERVIEW")
                 .setPackage(SYSUI).addFlags(Intent.FLAG_RECEIVER_FOREGROUND));
