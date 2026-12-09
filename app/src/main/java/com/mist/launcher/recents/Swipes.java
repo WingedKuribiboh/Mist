@@ -9,6 +9,7 @@ import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import com.mist.launcher.R;
 import android.view.Display;
 import android.view.HapticFeedbackConstants;
 import android.view.InputChannel;
@@ -128,7 +129,7 @@ final class Swipes {
                         if (anim != null && anim.alive()) anim.commit();
                         else goHome();
                     } else if (up && anim != null) anim.cancel();
-                    else if (sideways && Math.abs(x - downX) > dp(60)) previousApp();
+                    else if (sideways && Math.abs(x - downX) > dp(60)) previousApp(x > downX);
                 }
                 tracking = false;
                 break;
@@ -195,7 +196,7 @@ final class Swipes {
     }
 
     /** From an app, the one used before it; from home, the last one used. */
-    private void previousApp() {
+    private void previousApp(boolean fromLeft) {
         List<ActivityManager.RecentTaskInfo> tasks = recent();
         List<ActivityManager.RecentTaskInfo> apps = new ArrayList<>();
         for (ActivityManager.RecentTaskInfo task : tasks) {
@@ -209,12 +210,16 @@ final class Swipes {
         boolean inApp = tasks.get(0).taskId == apps.get(0).taskId;
         if (inApp && apps.size() < 2) return;
         int id = apps.get(inApp ? 1 : 0).taskId;
+        // The app dragged away leaves in the direction of the finger; the other comes in behind it.
+        android.os.Bundle options = android.app.ActivityOptions.makeCustomAnimation(context,
+                fromLeft ? R.anim.slide_in_from_left : R.anim.slide_in_from_right,
+                fromLeft ? R.anim.slide_out_to_right : R.anim.slide_out_to_left).toBundle();
         try {
             Class<?> atm = Class.forName("android.app.ActivityTaskManager");
             Object service = atm.getMethod("getService").invoke(null);
             for (Method m : service.getClass().getMethods()) {
                 if (m.getName().equals("startActivityFromRecents")) {
-                    m.invoke(service, id, null);
+                    m.invoke(service, id, options);
                     break;
                 }
             }
