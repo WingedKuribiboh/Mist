@@ -65,7 +65,16 @@ object LaunchOrigin {
         cover?.let { (it.parent as? ViewGroup)?.removeView(it) }
         cover = zoom
         root.addView(zoom, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val bundle = ActivityOptions.makeCustomAnimation(context, R.anim.launch_in, R.anim.launch_hold).toBundle()
+        // The task form, or opening a whole task keeps the system's own slide.
+        val options = runCatching {
+            ActivityOptions::class.java.getMethod(
+                "makeCustomTaskAnimation", Context::class.java, Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType, Handler::class.java,
+                Class.forName("android.app.ActivityOptions\$OnAnimationStartedListener"),
+                Class.forName("android.app.ActivityOptions\$OnAnimationFinishedListener"),
+            ).invoke(null, context, R.anim.launch_in, R.anim.launch_hold, null, null, null) as ActivityOptions
+        }.getOrElse { ActivityOptions.makeCustomAnimation(context, R.anim.launch_in, R.anim.launch_hold) }
+        val bundle = options.toBundle()
         main.postDelayed({
             runCatching { context.startActivity(intent, bundle) }.onFailure { clear() }
         }, START_AT_MS)
