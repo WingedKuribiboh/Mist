@@ -76,6 +76,8 @@ private const val PLATFORM_COLUMNS = 3
 
 /** Steam sits among the server's platforms in the Store, though it comes from Steam's own storefront. */
 private val STEAM_PLATFORM = Romm.Platform(-1000, "Steam", "steam", 0, null)
+/** Not on the RomM server: Obtainium lists of Android apps. */
+private val ANDROID_PLATFORM = Romm.Platform(-1001, "Android", "android", 0, null)
 
 /** Covers per row on a console's page: four closed ones plus one open capsule fit the screen. */
 private const val GAMES_PER_ROW = 5
@@ -160,6 +162,8 @@ private sealed interface Source {
     class Results(val term: String) : Source
     /** Steam's storefront, to find games to add to the Library. */
     data object Steam : Source
+    /** Android apps, installed through Obtainium. */
+    data object Android : Source
 }
 
 /** Browse a RomM server the way a storefront does: newest games, platforms, collections. */
@@ -216,7 +220,7 @@ fun StoreScreen(vm: MainViewModel) {
                 Triple(client.platforms(), client.collections(), client.games(null, null, "", 0, 20, newestFirst = true))
             }
         }.onSuccess { (p, c, n) ->
-            platforms = listOf(STEAM_PLATFORM) + p; collections = c; newest = n
+            platforms = listOf(STEAM_PLATFORM, ANDROID_PLATFORM) + p; collections = c; newest = n
         }.onFailure { error = it.message ?: "Couldn't reach the server." }
         loading = false
     }
@@ -224,7 +228,7 @@ fun StoreScreen(vm: MainViewModel) {
     val steamReady = steamLibrary.isNotEmpty()
     LaunchedEffect(client, source, search, reload, steamLibrary) {
         val src = source
-        if (src == Source.Main) return@LaunchedEffect
+        if (src == Source.Main || src == Source.Android) return@LaunchedEffect
         if (src == Source.Steam && !steamReady) return@LaunchedEffect
         loading = true
         error = null
@@ -241,7 +245,7 @@ fun StoreScreen(vm: MainViewModel) {
                             com.mist.launcher.data.SteamStore.cover(e.appId), com.mist.launcher.data.SteamStore.wide(e.appId), "",
                         )
                     }
-                    Source.Main -> emptyList()
+                    Source.Main, Source.Android -> emptyList()
                 }
             }
         }.onSuccess { list -> games = list.sortedWith(compareBy(titleOrder) { it.name }) }.onFailure { error = it.message ?: "Couldn't load games." }
@@ -264,6 +268,11 @@ fun StoreScreen(vm: MainViewModel) {
             return
         }
         vm.confirm("Download ${g.name}${size(g.sizeBytes).let { if (it.isEmpty()) "" else " ($it)" }}?", "Download") { vm.downloadRomm(g) }
+    }
+
+    if (source == Source.Android) {
+        AndroidStore(vm) { source = Source.Main; vm.focusedKey = lastShelf; vm.requestFocus() }
+        return
     }
 
     if (source == Source.Steam && !steamReady) {
@@ -302,7 +311,7 @@ fun StoreScreen(vm: MainViewModel) {
             is Source.OnCollection -> src.collection.name
             is Source.Results -> "Results for “${src.term}”"
             Source.Steam -> "Steam"
-            Source.Main -> ""
+            Source.Main, Source.Android -> ""
         }
         val keys = games.map { "s:g:${it.id}" }
         val target = vm.focusedKey?.takeIf { it in keys || it == "s:search" || it == "s:back" || it == "s:stop" || it == "s:addall" || it == "s:sync" } ?: keys.firstOrNull()
@@ -545,7 +554,13 @@ fun StoreScreen(vm: MainViewModel) {
                             PlatformTile(
                                 vm, client, key, key == target, p, Modifier.weight(1f).aspectRatio(2.6f).revealRoom(vertical = 38.dp),
                                 onFocus = { lastShelf = key; focusedRecent = null },
-                            ) { source = if (p.id == STEAM_PLATFORM.id) Source.Steam else Source.OnPlatform(p) }
+                            ) {
+                                source = when (p.id) {
+                                    STEAM_PLATFORM.id -> Source.Steam
+                                    ANDROID_PLATFORM.id -> Source.Android
+                                    else -> Source.OnPlatform(p)
+                                }
+                            }
                         }
                         repeat(PLATFORM_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
                     }
@@ -696,7 +711,7 @@ private fun PlatformTile(
     val covers by produceState(platformCovers[p.id].orEmpty(), p.id) {
         if (value.isEmpty()) {
             value = withContext(Dispatchers.IO) {
-                if (p.id == STEAM_PLATFORM.id) return@withContext emptyList<String>()
+                if (p.id == STEAM_PLATFORM.id || p.id == ANDROID_PLATFORM.id) return@withContext emptyList<String>()
                 runCatching { client.games(p.id, null, "", 0, 6).mapNotNull { it.cover }.take(3) }.getOrDefault(emptyList())
             }.also { platformCovers[p.id] = it }
         }
@@ -736,7 +751,12 @@ private fun PlatformTile(
             } else {
                 Text(p.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Text((if (p.id == STEAM_PLATFORM.id) "Your Steam library" else countLabel(p.count)), Modifier.padding(top = 4.dp), color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp)
+            Text(
+                when (p.id) {
+                    STEAM_PLATFORM.id -> "Your Steam library"
+                    ANDROID_PLATFORM.id -> "Apps through Obtainium"
+                    else -> countLabel(p.count)
+                }, Modifier.padding(top = 4.dp), color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp)
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.mist.launcher
 
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toBitmap
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -981,12 +983,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (item.meta.sgdbId != 0L) return item.meta.sgdbId
         val terms = item.meta.searchName?.let { listOf(it) } ?: SteamGridDb.searchTerms(item.title)
         for (term in terms) {
-            val game = searchGames(term).firstOrNull() ?: continue
+            // An ordinary app only takes art filed under its very name, or "Calendar" would get some game's.
+            val found = searchGames(term)
+            val game = (if (item.isGame) found.firstOrNull() else found.firstOrNull { plain(it.name) == plain(term) }) ?: continue
             editMeta(id) { copy(sgdbId = game.id, sgdbName = game.name) }
             return game.id
         }
         return null
     }
+
+    private fun plain(name: String) = name.lowercase().filter { it.isLetterOrDigit() }
 
     suspend fun assetsFor(id: String, kind: SteamGridDb.Kind): List<SteamGridDb.Asset> {
         val game = matchedGame(id) ?: return emptyList()
@@ -1004,7 +1010,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val item = item(id) ?: return FetchResult.SKIPPED
         val wanted = SteamGridDb.Kind.entries.filter { kind ->
             // Box art already sitting beside the ROM counts as having a cover.
-            replace || (item.meta.art(kind) == null && !(kind == SteamGridDb.Kind.GRID && item.rom?.cover != null))
+            // A picture Mist drew still counts as missing here, so real art can take its place.
+            val have = item.meta.art(kind)
+            replace || ((have == null || artwork.isDrawn(have)) && !(kind == SteamGridDb.Kind.GRID && item.rom?.cover != null))
         }
         if (wanted.isEmpty()) return FetchResult.SKIPPED
         if (matchedGame(id) == null) return FetchResult.NOT_FOUND
@@ -1031,10 +1039,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun autoArt(id: String) = runArtJob(listOf(id), replace = true, single = true)
 
+    /** Filling in covers every app and game and draws what SteamGridDB lacks; replacing keeps to the Library. */
     fun scrapeLibrary(replace: Boolean) =
-        runArtJob(allItems.filter { inLibrary(it) && !it.meta.hidden }.map { it.id }, replace, single = false)
+        runArtJob(allItems.filter { (!replace || inLibrary(it)) && !it.meta.hidden }.map { it.id }, replace, single = false, draw = !replace)
 
-    private fun runArtJob(ids: List<String>, replace: Boolean, single: Boolean) {
+    /** Makes whichever of the cover, banner, background, logo and icon [id] still lacks. Returns how many. */
+    private suspend fun drawMissing(id: String): Int {
+        val item = item(id) ?: return 0
+        val meta = item.meta
+        val wanted = listOfNotNull(
+            SteamGridDb.Kind.GRID.takeIf { meta.cover == null && item.rom?.cover == null },
+            SteamGridDb.Kind.WIDE.takeIf { meta.wide == null },
+            SteamGridDb.Kind.HERO.takeIf { meta.hero == null },
+            SteamGridDb.Kind.LOGO.takeIf { meta.logo == null },
+            SteamGridDb.Kind.ICON.takeIf { meta.icon == null && item.pkg != null },
+        )
+        if (wanted.isEmpty()) return 0
+        val icon = withContext(Dispatchers.IO) {
+            runCatching {
+                item.pkg?.let { context.packageManager.getApplicationIcon(it).toBitmap(512, 512) }
+                    ?: meta.icon?.let { com.mist.launcher.ui.Images.decode(context, Uri.parse(it), 256) }
+            }.getOrNull()
+        }
+        val color = icon?.let { com.mist.launcher.ui.dominantColor(it).toArgb() } ?: item.platform.color.toInt()
+        var made = 0
+        for (kind in wanted) {
+            if (kind == SteamGridDb.Kind.ICON && icon == null) continue
+            val bitmap = withContext(Dispatchers.Default) { ArtPainter.paint(kind, item.title, item.platform.short, icon, color) }
+            val uri = artwork.keep(id, kind, bitmap, data.settings.artFolder)
+            editMeta(id) { withArt(kind, uri) }
+            made++
+        }
+        return made
+    }
+
+    private fun runArtJob(ids: List<String>, replace: Boolean, single: Boolean, draw: Boolean = false) {
         if (artStatus != null) {
             toast("Artwork is already downloading.")
             return
@@ -1046,10 +1085,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var failed = 0
             var inARow = 0
             var stopped: String? = null
+            var drawn = 0
             try {
                 for ((index, id) in ids.withIndex()) {
                     if (!single) artStatus = "Artwork ${index + 1}/${ids.size}"
-                    try {
+                    // Once searching has had to stop, the rest are still drawn.
+                    if (stopped == null) try {
                         when (fetchArt(id, replace)) {
                             FetchResult.UPDATED -> updated++
                             FetchResult.NOT_FOUND -> missing++
@@ -1063,15 +1104,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         inARow++
                         if ((e as? SteamGridDb.ApiException)?.fatal == true || inARow >= 4 || single) {
                             stopped = e.message ?: "Network error."
-                            break
+                            if (!draw) break
                         }
+                    }
+                    if (draw) try {
+                        if (drawMissing(id) > 0) drawn++
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failed++
                     }
                 }
                 toast(
                     stopped ?: if (single) {
                         if (updated > 0) "Artwork updated." else "No artwork found. Try another search name."
                     } else {
-                        "Artwork: $updated updated, $missing not found, $failed failed."
+                        "Artwork: $updated downloaded, ${if (draw) "$drawn drawn" else "$missing not found"}, $failed failed."
                     },
                 )
             } finally {

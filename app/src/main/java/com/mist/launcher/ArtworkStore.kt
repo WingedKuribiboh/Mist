@@ -1,6 +1,7 @@
 package com.mist.launcher
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
@@ -30,6 +31,21 @@ class ArtworkStore(private val context: Context) {
         // A folder that has gone (a removed card, say) leaves the picture inside Mist.
         if (folder.isEmpty()) own else move(own, folder) ?: own
     }
+
+    /** Saves a picture Mist drew itself; the 0 before the time marks it, so real art may replace it. */
+    suspend fun keep(itemId: String, kind: Kind, bitmap: Bitmap, folder: String): String = withContext(Dispatchers.IO) {
+        val hash = MessageDigest.getInstance("SHA-1").digest(itemId.toByteArray()).joinToString("") { "%02x".format(it) }
+        // Icons and logos keep their transparency.
+        val clear = kind == Kind.ICON || kind == Kind.LOGO
+        val target = File(dir, "$hash-${kind.name.lowercase()}-0${System.currentTimeMillis()}.${if (clear) "png" else "jpg"}")
+        dir.mkdirs()
+        target.outputStream().use { bitmap.compress(if (clear) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, it) }
+        val own = Uri.fromFile(target).toString()
+        if (folder.isEmpty()) own else move(own, folder) ?: own
+    }
+
+    fun isDrawn(uri: String?): Boolean =
+        uri != null && name(Uri.parse(uri))?.matches(Regex("[0-9a-f]{40}-[a-z]+-0[0-9]+.*")) == true
 
     private fun name(uri: Uri): String? = when (uri.scheme) {
         "file" -> uri.path?.let { File(it).name }
