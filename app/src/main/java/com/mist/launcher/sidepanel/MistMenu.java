@@ -6,13 +6,9 @@ import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.view.Gravity;
 import android.view.KeyEvent;
-import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
-
-import de.robv.android.xposed.XposedBridge;
 
 /** The window that shows Mist's side menu over any app, from the left edge. */
 final class MistMenu {
@@ -23,6 +19,7 @@ final class MistMenu {
     private final WindowManager wm;
     private FrameLayout root;
     private MenuView sheet;
+    private Drawer drawer;
 
     MistMenu(Context context) {
         this.context = context;
@@ -35,6 +32,24 @@ final class MistMenu {
 
     void show() {
         if (root != null) return;
+        add();
+        drawer.open();
+    }
+
+    /** The menu follows a finger that has come this far in from the left edge. */
+    void drag(float distance) {
+        if (root == null) add();
+        drawer.drag(distance);
+    }
+
+    /** The finger has lifted: the menu either finishes coming in or goes back. */
+    void release(boolean open) {
+        if (root == null) return;
+        if (open) drawer.open();
+        else close();
+    }
+
+    private void add() {
         ThemeProvider.apply(context);
         root = new FrameLayout(context) {
             @Override
@@ -43,7 +58,6 @@ final class MistMenu {
                 return super.dispatchKeyEvent(ev);
             }
         };
-        root.setBackgroundColor(0x66000000);
         root.setDefaultFocusHighlightEnabled(false);
         root.setOnClickListener(v -> close());
         sheet = new MenuView(context, null, false, this::open, this::close);
@@ -59,25 +73,15 @@ final class MistMenu {
         lp.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         lp.setTitle("MistMenu");
-        wm.addView(root, lp);
+        drawer = new Drawer(wm, root, lp, dp(MenuView.WIDTH_DP), true);
         Cues.play(Cues.Cue.OPEN);
-        sheet.setTranslationX(-dp(MenuView.WIDTH_DP));
-        sheet.animate().translationX(0).setDuration(240)
-                .setInterpolator(new DecelerateInterpolator(2f)).start();
     }
 
     private void close() {
         if (root == null) return;
-        final View closing = root;
         root = null;
         Cues.play(Cues.Cue.BACK);
-        sheet.animate().translationX(-dp(MenuView.WIDTH_DP)).setDuration(190).withEndAction(() -> {
-            try {
-                wm.removeView(closing);
-            } catch (RuntimeException e) {
-                XposedBridge.log(e);
-            }
-        }).start();
+        drawer.close(true);
     }
 
     private void open(String section) {

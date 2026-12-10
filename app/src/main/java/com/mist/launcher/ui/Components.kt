@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -39,6 +41,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +70,25 @@ private fun rememberGlowPulse(active: Boolean): State<Float> =
         remember { mutableStateOf(0.5f) }
     }
 
+/** Tells the system module which color is glowing, so the joystick lights can wear it too. */
+object Lights {
+    /** The "Joystick lights match glow" setting. */
+    var enabled by mutableStateOf(false)
+    private var last = 0
+
+    fun show(context: Context, color: Color) {
+        val argb = color.toArgb()
+        if (argb == last) return
+        last = argb
+        context.getSharedPreferences("mist_overlay", Context.MODE_PRIVATE).edit().putInt("ledColor", argb).apply()
+        context.contentResolver.notifyChange(Uri.parse("content://com.mist.launcher.theme/led"), null)
+    }
+
+    fun forget() {
+        last = 0
+    }
+}
+
 /** Controller-friendly clickable surface: grows and gets a bright border while focused. */
 @Composable
 fun Focusable(
@@ -87,6 +109,18 @@ fun Focusable(
     val pulse = rememberGlowPulse(focused)
     val glowColor by androidx.compose.animation.animateColorAsState(accent ?: Palette.accentDeep, label = "glow")
     val scale by animateFloatAsState(if (focused) grow else 1f, label = "focus")
+    // The sticks take the selected item's color: a cover's own, otherwise the interface's.
+    val lit = accent ?: Palette.accentDeep
+    val appContext = LocalContext.current.applicationContext
+    LaunchedEffect(focused, lit, Lights.enabled) {
+        if (!Lights.enabled) {
+            Lights.forget()
+        } else if (focused) {
+            // Not for every cover flicked past.
+            kotlinx.coroutines.delay(120)
+            Lights.show(appContext, lit)
+        }
+    }
     val shape = RoundedCornerShape(radius)
     val hostView = androidx.compose.ui.platform.LocalView.current
     var bounds by remember { mutableStateOf(android.graphics.Rect()) }
@@ -331,6 +365,24 @@ fun Cover(item: Item, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** Fades content out towards the top and bottom edges, so it slides away under the bars. */
+fun Modifier.edgeFade(top: Dp, bottom: Dp): Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val upper = top.toPx()
+        val lower = bottom.toPx()
+        drawRect(
+            Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, upper),
+            size = Size(size.width, upper), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+        drawRect(
+            Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - lower, size.height),
+            topLeft = Offset(0f, size.height - lower), size = Size(size.width, lower),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }
 
 /** Same idea for a vertical list: keeps room below the focused row so its glow is not cut off. */
 suspend fun androidx.compose.foundation.lazy.LazyListState.revealBelow(index: Int, room: Float) {

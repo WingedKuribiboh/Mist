@@ -16,6 +16,9 @@ import java.util.HashSet;
 public final class ThemeProvider extends ContentProvider {
     static final Uri URI = Uri.parse("content://com.mist.launcher.theme");
 
+    /** Whether the app switcher is a sideways row; as of the last {@link #apply}. */
+    static boolean switcherRow;
+
     static boolean muteSystemSounds(Context context) {
         Bundle theme = context.getContentResolver().call(URI, "theme", null, null);
         return theme != null && theme.getBoolean("muteSystem");
@@ -27,6 +30,8 @@ public final class ThemeProvider extends ContentProvider {
             Bundle theme = context.getContentResolver().call(URI, "theme", null, null);
             if (theme == null) return;
             Style.oled(theme.getBoolean("oled"));
+            switcherRow = theme.getBoolean("switcherRow");
+            Style.glow(theme.getInt("accent", Style.ACCENT), theme.getInt("accentDeep", Style.ACCENT_DEEP));
             Cues.enabled = theme.getBoolean("sounds", true);
             ArrayList<String> hidden = theme.getStringArrayList("hiddenIcons");
             if (hidden != null) StatusStrip.hide(new HashSet<>(hidden));
@@ -40,7 +45,12 @@ public final class ThemeProvider extends ContentProvider {
         Bundle theme = new Bundle();
         SharedPreferences prefs = getContext().getSharedPreferences("mist_overlay", Context.MODE_PRIVATE);
         theme.putBoolean("oled", prefs.getBoolean("oled", false));
+        theme.putBoolean("switcherRow", prefs.getBoolean("switcherRow", false));
         theme.putBoolean("sounds", prefs.getBoolean("sounds", true));
+        theme.putInt("accent", prefs.getInt("accent", 0xFF66C0F4));
+        theme.putInt("accentDeep", prefs.getInt("accentDeep", 0xFF1A9FFF));
+        theme.putBoolean("ledGlow", prefs.getBoolean("ledGlow", false));
+        theme.putInt("ledColor", prefs.getInt("ledColor", prefs.getInt("accentDeep", 0xFF1A9FFF)));
         theme.putBoolean("muteSystem", prefs.getBoolean("muteSystem", false));
         theme.putStringArrayList("hiddenIcons",
                 new ArrayList<>(prefs.getStringSet("hiddenIcons", Collections.emptySet())));

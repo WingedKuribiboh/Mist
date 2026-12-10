@@ -13,7 +13,6 @@ import android.graphics.Outline;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
-import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.HardwareBuffer;
@@ -24,12 +23,15 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -66,6 +68,8 @@ final class AppSwitcher {
     private int pressed;
     /** Waiting for the first pictures before showing. */
     private boolean opening;
+    /** One sideways row instead of the grid. */
+    private boolean row;
     /** A card is growing into its app; buttons wait. */
     private boolean launching;
     /** Opened over Android's recents screen, which must not be what is left behind. */
@@ -173,11 +177,25 @@ final class AppSwitcher {
         };
         root.setBackground(Style.backdrop());
 
-        ScrollView scroller = new ScrollView(context);
-        scroller.setVerticalScrollBarEnabled(false);
+        row = ThemeProvider.switcherRow;
+        ViewGroup scroller;
         grid = new LinearLayout(context);
-        grid.setOrientation(LinearLayout.VERTICAL);
-        grid.setPadding(dp(Style.MARGIN - 6), dp(52), dp(Style.MARGIN - 6), dp(44));
+        if (row) {
+            HorizontalScrollView sideways = new HorizontalScrollView(context);
+            sideways.setHorizontalScrollBarEnabled(false);
+            scroller = sideways;
+            Point screen = new Point();
+            context.getDisplay().getRealSize(screen);
+            int top = Math.round(SwitcherShape.rowTop(screen.x, screen.y,
+                    context.getResources().getDisplayMetrics().density));
+            grid.setPadding(dp(Style.MARGIN - 6), top - dp(6), dp(Style.MARGIN - 6), 0);
+        } else {
+            ScrollView down = new ScrollView(context);
+            down.setVerticalScrollBarEnabled(false);
+            scroller = down;
+            grid.setOrientation(LinearLayout.VERTICAL);
+            grid.setPadding(dp(Style.MARGIN - 6), dp(52), dp(Style.MARGIN - 6), dp(44));
+        }
         grid.setClipChildren(false);
         grid.setClipToPadding(false);
         scroller.setClipToPadding(false);
@@ -189,13 +207,7 @@ final class AppSwitcher {
         root.addView(empty, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        // The same pills as a launcher screen: title, status, button hints.
-        TextView title = text(15, Style.TEXT);
-        title.setText("SWITCH APPS");
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setLetterSpacing(0.1f);
-        pill(title);
-        root.addView(title, corner(Gravity.TOP | Gravity.LEFT, 8));
+        // The same pills as a launcher screen: status and button hints.
         StatusStrip status = new StatusStrip(context);
         pill(status);
         root.addView(status, corner(Gravity.TOP | Gravity.RIGHT, 8));
@@ -327,20 +339,22 @@ final class AppSwitcher {
     private void build(int upTo) {
         Point screen = new Point();
         context.getDisplay().getRealSize(screen);
-        int cardWidth = (screen.x - 2 * dp(Style.MARGIN - 6)) / COLUMNS - 2 * dp(6);
+        int cardWidth = row ? Math.round(screen.x * SwitcherShape.ROW_WIDTH)
+                : (screen.x - 2 * dp(Style.MARGIN - 6)) / COLUMNS - 2 * dp(6);
         int pictureHeight = cardWidth * screen.y / screen.x;
         for (; built < upTo; built++) {
-            if (built % COLUMNS == 0) {
-                LinearLayout row = new LinearLayout(context);
-                row.setClipChildren(false);
-                grid.addView(row);
+            if (!row && built % COLUMNS == 0) {
+                LinearLayout line = new LinearLayout(context);
+                line.setClipChildren(false);
+                grid.addView(line);
             }
             Task task = tasks.get(built);
             task.card = card(task, pictureHeight);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMargins(dp(6), dp(6), dp(6), dp(6));
-            ((LinearLayout) grid.getChildAt(grid.getChildCount() - 1)).addView(task.card, lp);
+            LinearLayout into = row ? grid : (LinearLayout) grid.getChildAt(grid.getChildCount() - 1);
+            into.addView(task.card, lp);
         }
     }
 
@@ -387,7 +401,83 @@ final class AppSwitcher {
             selected = tasks.indexOf(task);
             switchTo();
         }));
+        card.setOnTouchListener(swipeToClose(task));
         return card;
+    }
+
+    /**
+     * A card dragged far enough across the way the list scrolls closes its app: sideways in the
+     * grid, up or down in the row.
+     */
+    private View.OnTouchListener swipeToClose(Task task) {
+        final int slop = ViewConfiguration.get(context).getScaledTouchSlop();
+        return new View.OnTouchListener() {
+            private float downX, downY;
+            private boolean swiping;
+            private boolean moved;
+
+            @Override
+            public boolean onTouch(View card, MotionEvent ev) {
+                if (launching) return true;
+                // Raw coordinates, because the card itself moves under the finger.
+                float dx = ev.getRawX() - downX;
+                float dy = ev.getRawY() - downY;
+                // Along the way a card is thrown, and along the way the list scrolls.
+                float across = row ? dy : dx;
+                float along = row ? dx : dy;
+                float size = row ? card.getHeight() : card.getWidth();
+                switch (ev.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = ev.getRawX();
+                        downY = ev.getRawY();
+                        swiping = false;
+                        moved = false;
+                        break;
+                    case MotionEvent.ACTION_MOVE:
+                        if (Math.abs(dx) > slop || Math.abs(dy) > slop) moved = true;
+                        if (!swiping && Math.abs(across) > slop && Math.abs(across) > Math.abs(along)) {
+                            swiping = true;
+                            card.getParent().requestDisallowInterceptTouchEvent(true);
+                        }
+                        if (swiping) {
+                            if (row) card.setTranslationY(across);
+                            else card.setTranslationX(across);
+                            card.setAlpha(Math.max(0.2f, 1 - Math.abs(across) / size));
+                        }
+                        break;
+                    case MotionEvent.ACTION_UP:
+                        if (!swiping) {
+                            if (!moved) card.performClick();
+                        } else if (Math.abs(across) > size * 0.35f) {
+                            float gone = Math.signum(across) * size * 1.4f;
+                            card.animate().translationX(row ? 0 : gone).translationY(row ? gone : 0)
+                                    .alpha(0).setDuration(150)
+                                    .withEndAction(() -> safely(() -> closeTask(task))).start();
+                        } else {
+                            card.animate().translationX(0).translationY(0).alpha(1).setDuration(150).start();
+                        }
+                        break;
+                    case MotionEvent.ACTION_CANCEL:
+                        card.animate().translationX(0).translationY(0).alpha(1).setDuration(150).start();
+                        break;
+                    default:
+                        break;
+                }
+                return true;
+            }
+        };
+    }
+
+    private void closeTask(Task task) {
+        int at = tasks.indexOf(task);
+        if (at < 0 || root == null) return;
+        remove(tasks.remove(at));
+        if (selected > at) selected--;
+        selected = Math.max(0, Math.min(selected, tasks.size() - 1));
+        Cues.play(Cues.Cue.SELECT);
+        fill();
+        buildRest();
+        disableFocus(grid);
     }
 
     /** The last picture the system took of a task. */
@@ -437,7 +527,8 @@ final class AppSwitcher {
             if (current) {
                 // Room above and below, so the floating pills do not cover the selection.
                 card.post(() -> card.requestRectangleOnScreen(
-                        new Rect(0, -dp(52), card.getWidth(), card.getHeight() + dp(44))));
+                        row ? new Rect(-dp(Style.MARGIN), 0, card.getWidth() + dp(Style.MARGIN), card.getHeight())
+                                : new Rect(0, -dp(52), card.getWidth(), card.getHeight() + dp(44))));
             }
         }
     }
@@ -463,6 +554,7 @@ final class AppSwitcher {
     }
 
     private void move(int key) {
+        if (row && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) return;
         int step = key == KeyEvent.KEYCODE_DPAD_LEFT ? -1
                 : key == KeyEvent.KEYCODE_DPAD_RIGHT ? 1
                 : key == KeyEvent.KEYCODE_DPAD_UP ? -COLUMNS : COLUMNS;
@@ -485,14 +577,7 @@ final class AppSwitcher {
                 || key == KeyEvent.KEYCODE_ENTER) {
             switchTo();
         } else if (key == KeyEvent.KEYCODE_BUTTON_X) {
-            if (selected < tasks.size()) {
-                remove(tasks.remove(selected));
-                selected = Math.max(0, Math.min(selected, tasks.size() - 1));
-                Cues.play(Cues.Cue.SELECT);
-                fill();
-                buildRest();
-                disableFocus(grid);
-            }
+            if (selected < tasks.size()) closeTask(tasks.get(selected));
         } else if (key == KeyEvent.KEYCODE_BUTTON_Y) {
             for (Task task : tasks) remove(task);
             tasks.clear();

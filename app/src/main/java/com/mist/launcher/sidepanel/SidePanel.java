@@ -1,6 +1,5 @@
 package com.mist.launcher.sidepanel;
 
-import android.animation.ObjectAnimator;
 import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentCallbacks;
@@ -12,7 +11,6 @@ import android.content.res.ColorStateList;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
-import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
@@ -25,7 +23,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -65,8 +62,7 @@ final class SidePanel {
 
     private FrameLayout root;
     private View sheet;
-    private View notesView;
-    private int travel;
+    private Drawer drawer;
     private LinearLayout rail;
     private LinearLayout list;
     private ScrollView scroller;
@@ -178,12 +174,31 @@ final class SidePanel {
         return lp;
     }
 
-    void show() {
-        safely(this::open);
+    /** The panel follows a finger that has come this far in from the right edge. */
+    void drag(float distance) {
+        safely(() -> {
+            if (root == null) add();
+            if (root != null) drawer.drag(distance);
+        });
+    }
+
+    /** The finger has lifted: the panel either finishes coming in or goes back. */
+    void release(boolean open) {
+        safely(() -> {
+            if (root == null) return;
+            if (open) drawer.open();
+            else close(true);
+        });
     }
 
     private void open() {
-        if (root != null || locked()) return;
+        if (root != null) return;
+        add();
+        if (root != null) drawer.open();
+    }
+
+    private void add() {
+        if (locked()) return;
         loadTabs();
         if (tabs.isEmpty()) return;
         tabIndex = Math.min(tabIndex, tabs.size() - 1);
@@ -199,7 +214,6 @@ final class SidePanel {
                 return super.dispatchKeyEvent(ev);
             }
         };
-        root.setBackgroundColor(0x66000000);
         root.setOnClickListener(v -> safely(() -> close(true)));
 
         LinearLayout panel = new LinearLayout(context) {
@@ -238,9 +252,6 @@ final class SidePanel {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(Style.MARGIN), dp(10), dp(12), dp(8));
         heading = text(15, Style.TEXT);
-        heading.setTypeface(Typeface.DEFAULT_BOLD);
-        heading.setAllCaps(true);
-        heading.setLetterSpacing(0.06f);
         header.addView(heading, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         StatusStrip status = new StatusStrip(context);
@@ -299,44 +310,26 @@ final class SidePanel {
             root.addView(noteList, lp);
         }
         // The notifications and the menu travel as one drawer, from off the right edge.
-        travel = screen().x - (free >= dp(240) ? (free - Math.min(dp(400), free - dp(32))) / 2 : free);
-        notesView = noteList;
+        int travel = screen().x - (free >= dp(240) ? (free - Math.min(dp(400), free - dp(32))) / 2 : free);
         showTab(tabIndex);
         // Selection is drawn by this class, so Android's focus (and its white haze) stays off.
         disableFocus(root);
 
-        wm.addView(root, params(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, "SideQSPanel"));
+        drawer = new Drawer(wm, root, params(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, "SideQSPanel"), travel, false);
         Cues.play(Cues.Cue.OPEN);
-        for (View part : new View[]{sheet, noteList}) {
-            part.setTranslationX(travel);
-            part.animate().translationX(0).setDuration(260).setInterpolator(new DecelerateInterpolator(2f)).start();
-        }
-        root.getBackground().setAlpha(0);
-        ObjectAnimator.ofInt(root.getBackground(), "alpha", 0, 0x66).setDuration(200).start();
         main.post(refresh);
     }
 
     private void close(boolean animate) {
         if (root == null) return;
-        final View closing = root;
         root = null;
         main.removeCallbacks(refresh);
         for (Tab tab : tabs) {
             for (Row row : tab.rows) listen(row.tile, false);
         }
-        Runnable remove = () -> safely(() -> wm.removeView(closing));
-        if (animate) {
-            Cues.play(Cues.Cue.BACK);
-            sheet.animate().translationX(travel).setDuration(210)
-                    .setInterpolator(new AccelerateInterpolator(1.5f))
-                    .withEndAction(remove).start();
-            notesView.animate().translationX(travel).setDuration(210)
-                    .setInterpolator(new AccelerateInterpolator(1.5f)).start();
-            ObjectAnimator.ofInt(closing.getBackground(), "alpha", 0).setDuration(210).start();
-        } else {
-            remove.run();
-        }
+        if (animate) Cues.play(Cues.Cue.BACK);
+        safely(() -> drawer.close(animate));
     }
 
     private void listen(Object tile, boolean on) {
@@ -811,6 +804,7 @@ final class SidePanel {
                 brightness.set(index);
                 slider.set(brightness.names(), brightness.current());
             }));
+            slider.plain = true;
             slider.set(brightness.names(), brightness.current());
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(40));

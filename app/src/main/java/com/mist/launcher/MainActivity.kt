@@ -35,6 +35,9 @@ class MainActivity : ComponentActivity() {
     private val gnFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.onGnFolderPicked(uri)
     }
+    private val artFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.onArtFolderPicked(uri)
+    }
     private val imagePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.onImagePicked(uri)
     }
@@ -49,6 +52,7 @@ class MainActivity : ComponentActivity() {
         )
         vm.openFolderPicker = { runCatching { folderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
         vm.openGnFolderPicker = { runCatching { gnFolderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
+        vm.openArtFolderPicker = { runCatching { artFolderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
         vm.openImagePicker = { runCatching { imagePicker.launch(arrayOf("image/*")) }.onFailure { vm.toast("No file picker available.") } }
         // Asked once, the first time a download starts, so the progress notification can show.
         val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }

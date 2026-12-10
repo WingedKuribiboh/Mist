@@ -76,6 +76,8 @@ private fun artworkMenuSettings(vm: MainViewModel): List<Entry> {
     val s = vm.data.settings
     return listOf(
         Entry("API key", if (s.sgdbKey.isEmpty()) "Not set" else "Saved") { apiKeyMenu(vm) },
+        Entry("Artwork folder", if (s.artFolder.isEmpty()) "Inside Mist" else RomScanner.folderLabel(s.artFolder)) { vm.openArtFolderPicker() },
+    ) + (if (s.artFolder.isEmpty()) emptyList() else listOf(Entry("Keep artwork inside Mist again", "") { vm.setArtFolder("") })) + listOf(
         Entry("Scrape whole library", vm.artStatus ?: "") { scrapeMenu(vm) },
         Entry("Hero backgrounds", onOff(s.heroBackgrounds)) { vm.settings { copy(heroBackgrounds = !heroBackgrounds) } },
     )
@@ -198,7 +200,16 @@ private fun storeMenu(vm: MainViewModel): List<Entry> {
 
 private fun themeMenu(vm: MainViewModel): List<Entry> {
     val s = vm.data.settings
-    return listOf(Entry("OLED black menus", if (s.oled) "On" else "Off") { vm.settings { copy(oled = !oled) } }) +
+    return listOf(
+        Entry("OLED black menus", if (s.oled) "On" else "Off") { vm.settings { copy(oled = !oled) } },
+        Entry("Glow color", s.glow.label) {
+            choiceMenu(vm, "Glow color", com.mist.launcher.data.GlowColor.entries.map { it.label to it }, { vm.data.settings.glow }) { g ->
+                vm.settings { copy(glow = g) }
+            }
+        },
+        Entry("Joystick lights match glow", onOff(s.ledGlow)) { vm.settings { copy(ledGlow = !ledGlow) } },
+        Entry("App switcher layout", if (s.switcherRow) "Sideways row" else "Grid") { vm.settings { copy(switcherRow = !switcherRow) } },
+    ) +
         com.mist.launcher.sidepanel.StatusStrip.Icon.values().map { icon ->
             Entry("Status icon: ${icon.label}", if (icon.name in s.hiddenIcons) "Hidden" else "Shown") {
                 vm.settings { copy(hiddenIcons = if (icon.name in hiddenIcons) hiddenIcons - icon.name else hiddenIcons + icon.name) }

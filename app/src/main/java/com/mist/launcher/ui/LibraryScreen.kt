@@ -201,7 +201,7 @@ fun LibraryScreen(vm: MainViewModel) {
                 state = grid,
                 // Up and Down move exactly one row in the same column, however fast they are pressed. Compose's own
                 // search works from where tiles are drawn at that instant, which drifts sideways while a scroll runs.
-                modifier = Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+                modifier = Modifier.fillMaxSize().edgeFade(92.dp, 80.dp).onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown || (e.key != Key.DirectionDown && e.key != Key.DirectionUp) || sort == SortMode.PLATFORM) {
                         return@onPreviewKeyEvent false
                     }
