@@ -290,6 +290,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 
+    /** Asks Magisk for root and, if given, sets up Mist's own access. */
+    fun useRoot() {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { com.mist.launcher.data.Root.setUp(context) }
+            toast(if (ok) "Root allowed: Mist has set up its access." else "Root was refused. Allow Mist in Magisk's Superuser tab.")
+            refresh()
+        }
+    }
+
     // ---- library ----
 
     fun platform(id: String): Platform =

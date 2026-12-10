@@ -41,6 +41,12 @@ object SteamGridDb {
             Asset(it.getString("url"), it.optString("thumb").ifEmpty { it.getString("url") })
         }
 
+    /** Square capsules, which have no [Kind] of their own. */
+    fun squares(key: String, gameId: Long): List<Asset> =
+        get(key, "grids/game/$gameId?dimensions=1024x1024,512x512&mimes=image/png,image/jpeg&types=static&nsfw=false&humor=false").map {
+            Asset(it.getString("url"), it.optString("thumb").ifEmpty { it.getString("url") })
+        }
+
     /** Search phrases to try for a ROM title, best first. */
     fun searchTerms(title: String): List<String> {
         // No-Intro style "Simpsons Game, The" reads "The Simpsons Game" on SteamGridDB.
