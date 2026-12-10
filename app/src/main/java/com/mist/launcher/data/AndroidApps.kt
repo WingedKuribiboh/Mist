@@ -41,17 +41,59 @@ object AndroidApps {
 
     private fun prefs(context: Context) = context.getSharedPreferences("mist_obtainium", Context.MODE_PRIVATE)
 
+    /** Where lookups are saved; set by whoever first asks with a context. */
+    private var saveTo: Context? = null
+    private val busy = HashSet<String>()
+
     fun check(entry: Obtainium.Entry) {
-        if (latest[entry.id] == Latest.Looking) return
-        latest[entry.id] = Latest.Looking
+        if (!busy.add(entry.id)) return
+        // A release already known stays on screen while it is looked up again.
+        val known = latest[entry.id] is Latest.Found
+        if (!known) latest[entry.id] = Latest.Looking
         scope.launch {
-            latest[entry.id] = try {
-                Latest.Found(lookups.withPermit { withContext(Dispatchers.IO) { AppReleases.resolve(entry) } })
+            try {
+                val release = lookups.withPermit { withContext(Dispatchers.IO) { AppReleases.resolve(entry) } }
+                latest[entry.id] = Latest.Found(release)
+                saveTo?.let { remember(it, entry.id, release) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Latest.Failed(e.message ?: "Couldn't reach the source.")
+                if (!known) latest[entry.id] = Latest.Failed(e.message ?: "Couldn't reach the source.")
+            } finally {
+                busy.remove(entry.id)
             }
+        }
+    }
+
+    private fun remember(context: Context, id: String, release: Release) {
+        val files = JSONArray()
+        release.files.forEach { files.put(JSONObject().put("name", it.name).put("url", it.url)) }
+        val saved = JSONObject().put("version", release.version).put("published", release.published)
+            .put("files", files).put("checked", System.currentTimeMillis())
+        prefs(context).edit().putString("release:$id", saved.toString()).apply()
+    }
+
+    /** Puts what was saved about [entries] back, at once and without the network. */
+    fun restore(context: Context, entries: List<Obtainium.Entry>) {
+        saveTo = context.applicationContext
+        for (entry in entries) {
+            if (entry.id in latest) continue
+            runCatching {
+                val saved = JSONObject(prefs(context).getString("release:${entry.id}", null) ?: return@runCatching)
+                val list = saved.getJSONArray("files")
+                val files = (0 until list.length()).map { list.getJSONObject(it) }.map { ApkFile(it.getString("name"), it.getString("url")) }
+                latest[entry.id] = Latest.Found(Release(saved.getString("version"), files, saved.optLong("published")))
+            }
+        }
+    }
+
+    /** Looks up again what has not been looked at for some hours; GitHub only allows so many an hour. */
+    fun refresh(context: Context, entries: List<Obtainium.Entry>, hours: Int = 6) {
+        saveTo = context.applicationContext
+        val since = System.currentTimeMillis() - hours * 3_600_000L
+        for (entry in entries) {
+            val checked = runCatching { JSONObject(prefs(context).getString("release:${entry.id}", "{}")!!).optLong("checked") }.getOrDefault(0)
+            if (checked < since) check(entry)
         }
     }
 

@@ -9,7 +9,8 @@ import java.net.URL
 
 class ApkFile(val name: String, val url: String)
 
-class Release(val version: String, val files: List<ApkFile>) {
+/** [published] is when it came out, in milliseconds; 0 if the source does not say. */
+class Release(val version: String, val files: List<ApkFile>, val published: Long = 0) {
     /** The file that fits this device, as far as the names tell. */
     val best: ApkFile = pick(files)
 
@@ -81,11 +82,27 @@ object AppReleases {
                     .filter { it.name.endsWith(".apk", ignoreCase = true) },
                 settings,
             )
-            if (files.isNotEmpty()) return Release(version(r.getString("tag_name"), settings), files)
+            if (files.isNotEmpty()) return Release(version(r.getString("tag_name"), settings), files, time(r.optString("published_at")))
             if (!settings.optBoolean("fallbackToOlderReleases", true)) break
         }
         throw IllegalStateException("No installable file in the releases.")
     }
+
+    private fun time(text: String) = runCatching { java.time.OffsetDateTime.parse(text).toInstant().toEpochMilli() }.getOrDefault(0)
+
+    /** A plain download has no release date, but the server usually says when the file was put there. */
+    private fun fileTime(url: String): Long = runCatching {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.requestMethod = "HEAD"
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 10_000
+        connection.setRequestProperty("User-Agent", AGENT)
+        try {
+            connection.lastModified
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrDefault(0)
 
     private fun filtered(files: List<ApkFile>, settings: JSONObject): List<ApkFile> {
         val filter = settings.optString("apkFilterRegEx").takeIf { it.isNotEmpty() }?.let(::Regex) ?: return files
@@ -150,6 +167,6 @@ object AppReleases {
         val link = latest(body, base, settings, "\\.apk($|\\?)")
         val name = link.substringBefore('?').substringAfterLast('/')
         val extract = settings.optString("versionExtractionRegEx").isNotEmpty()
-        return Release(version(if (extract) link else name, settings), listOf(ApkFile(name, link)))
+        return Release(version(if (extract) link else name, settings), listOf(ApkFile(name, link)), fileTime(link))
     }
 }

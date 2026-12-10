@@ -71,7 +71,7 @@ private fun rememberAppIcon(entry: Obtainium.Entry, installed: Boolean): Bitmap?
 
 /** Apps from Obtainium lists and addresses the user adds. Mist downloads them; Android asks before installing. */
 @Composable
-fun AndroidStore(vm: MainViewModel, back: () -> Unit) {
+fun AndroidStore(vm: MainViewModel, show: String? = null, back: () -> Unit) {
     val context = LocalContext.current
     // Focus is not state: read the tick so installs and focus are looked at again on coming back.
     @Suppress("UNUSED_VARIABLE") val focusRequests = vm.focusTick
@@ -174,6 +174,15 @@ fun AndroidStore(vm: MainViewModel, back: () -> Unit) {
     }
 
     val everything = (pack + added + own).distinctBy { it.id }
+    remember { AndroidApps.restore(context, everything) }
+    // Arriving from "Recently added": select that app and open what can be done with it.
+    LaunchedEffect(show) {
+        val entry = everything.firstOrNull { it.id == show } ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(400)
+        vm.focusedKey = "s:a:${entry.id}"
+        vm.requestFocus()
+        appMenu(entry)
+    }
     val updates = everything.filter { AndroidApps.hasUpdate(context, it) }
 
     // The page is laid out like a console's page: its colour from the top, its logo, a count, the
@@ -340,14 +349,15 @@ fun AndroidStore(vm: MainViewModel, back: () -> Unit) {
 
 /** A square with the app's icon; selected, it opens out into a capsule, as a game's cover does. */
 @Composable
-private fun AppTile(
+internal fun AppTile(
     vm: MainViewModel, entry: Obtainium.Entry, key: String, isTarget: Boolean, expanded: Boolean,
-    installed: Boolean, accent: Color?, onFocus: () -> Unit, onClick: () -> Unit,
+    installed: Boolean, accent: Color?, onFocus: () -> Unit, size: androidx.compose.ui.unit.Dp = SQUARE,
+    opened: androidx.compose.ui.unit.Dp = WIDE, onClick: () -> Unit,
 ) {
     val context = LocalContext.current
     val icon = rememberAppIcon(entry, installed)
     val color = remember(icon) { icon?.let { dominantColor(it) } } ?: Color(0xFF3DDC84)
-    val width by androidx.compose.animation.core.animateDpAsState(if (expanded) WIDE else SQUARE, label = "capsule")
+    val width by androidx.compose.animation.core.animateDpAsState(if (expanded) opened else size, label = "capsule")
     val latest = AndroidApps.latest[entry.id]
     val loading = AndroidApps.progress[entry.id]
     val update = installed && AndroidApps.hasUpdate(context, entry)
@@ -364,13 +374,13 @@ private fun AppTile(
     }
     ScreenFocusable(
         vm, key, isTarget, onClick = onClick, options = onClick, onFocus = onFocus,
-        modifier = Modifier.size(width, SQUARE).revealRoom(vertical = 60.dp),
+        modifier = Modifier.size(width, size).revealRoom(vertical = 60.dp),
         focusedColor = Palette.accentDeep, grow = 1.03f, accent = accent,
     ) {
         Row(Modifier.fillMaxSize()) {
             // The square is the app's "cover", filled edge to edge: SteamGridDB's art, or its own icon.
             Box(
-                Modifier.size(SQUARE).background(
+                Modifier.size(size).background(
                     Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(color, Palette.panel, 0.45f), Palette.panel)),
                 ),
                 contentAlignment = Alignment.Center,
@@ -402,7 +412,7 @@ private fun AppTile(
                         Text(entry.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(from(entry), Modifier.padding(top = 4.dp), color = Palette.accent, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val version = when (latest) {
-                            is AndroidApps.Latest.Found -> latest.release.version
+                            is AndroidApps.Latest.Found -> latest.release.version + ago(latest.release.published)
                             is AndroidApps.Latest.Failed -> "Version unknown"
                             else -> "Looking up\u2026"
                         }
@@ -429,6 +439,17 @@ private fun AppTile(
                 color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
             )
         }
+    }
+}
+
+private fun ago(time: Long): String {
+    if (time <= 0) return ""
+    val days = (System.currentTimeMillis() - time) / 86_400_000
+    return "  \u00b7  " + when {
+        days < 1 -> "today"
+        days == 1L -> "yesterday"
+        days < 60 -> "$days days ago"
+        else -> "${days / 30} months ago"
     }
 }
 

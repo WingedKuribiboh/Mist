@@ -8,8 +8,17 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-/** A small client for a self-hosted RomM server (https://romm.app), using HTTP basic auth. */
-class Romm(url: String, private val user: String, private val pass: String) {
+/**
+ * A small client for a self-hosted RomM server (https://romm.app), using HTTP basic auth.
+ * With a [cache], answers and pictures are kept; [saved] is a client that reads only those.
+ */
+class Romm(
+    private val url: String, private val user: String, private val pass: String,
+    private val cache: StoreCache? = null, private val savedOnly: Boolean = false,
+) {
+    /** The same server as it was last seen, without asking it anything. */
+    val saved: Romm get() = Romm(url, user, pass, cache, savedOnly = true)
+
     class Platform(val id: Int, val name: String, val slug: String, val count: Int, val logo: String?)
 
     class Collection(val id: Int, val name: String, val count: Int, val covers: List<String>)
@@ -25,6 +34,8 @@ class Romm(url: String, private val user: String, private val pass: String) {
         val cover: String?,
         val hero: String?,
         val summary: String,
+        /** When the server got it, in milliseconds; 0 if it does not say. */
+        val added: Long = 0,
     )
 
     private val base = url.trim().trimEnd('/').let { if ("://" in it) it else "http://$it" }
@@ -42,13 +53,18 @@ class Romm(url: String, private val user: String, private val pass: String) {
         return conn
     }
 
+    /** Kept apart by server and account, so changing either never shows the other's games. */
+    private fun kept(path: String) = "$base|$user|$path"
+
     private fun getText(path: String): String {
+        if (savedOnly) return cache?.read("lists", kept(path))?.decodeToString() ?: throw IllegalStateException("Not saved yet.")
         val conn = open(path)
         try {
             val code = conn.responseCode
             if (code == 401 || code == 403) throw IllegalStateException("RomM rejected the username or password.")
             if (code !in 200..299) throw IllegalStateException("RomM answered HTTP $code.")
             return conn.inputStream.bufferedReader().use { it.readText() }
+                .also { cache?.write("lists", kept(path), it.encodeToByteArray()) }
         } finally {
             conn.disconnect()
         }
@@ -124,9 +140,15 @@ class Romm(url: String, private val user: String, private val pass: String) {
                 art(o, "path_cover_l", "path_cover_s", "url_cover"),
                 shot,
                 o.optString("summary").takeIf { s -> s != "null" }.orEmpty(),
+                time(o.optString("created_at")),
             )
         }
     }
+
+    private fun time(text: String): Long = runCatching { java.time.OffsetDateTime.parse(text).toInstant().toEpochMilli() }
+        // Some versions leave the zone off; those are UTC.
+        .recoverCatching { java.time.LocalDateTime.parse(text).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() }
+        .getOrDefault(0)
 
     /** Hides macOS "._" copies, hidden files and metadata or artwork that sits beside the games. */
     private fun isGameFile(fileName: String): Boolean {
@@ -138,10 +160,22 @@ class Romm(url: String, private val user: String, private val pass: String) {
         return ext !in NON_GAME_EXTENSIONS
     }
 
-    fun coverBytes(path: String): ByteArray? = runCatching {
-        val conn = open(if (path.startsWith("http") || path.startsWith("/")) path else "/$path")
-        try { conn.inputStream.use(InputStream::readBytes) } finally { conn.disconnect() }
-    }.getOrNull()
+    /** A picture, from the phone if it was fetched in the last week, otherwise from where it lives. */
+    fun coverBytes(path: String): ByteArray? {
+        val age = cache?.age("pictures", kept(path))
+        if (age != null && age < 7 * 86_400_000L) cache?.read("pictures", kept(path))?.let { return it }
+        val fresh = runCatching {
+            val conn = open(if (path.startsWith("http") || path.startsWith("/")) path else "/$path")
+            try {
+                if (conn.responseCode !in 200..299) null else conn.inputStream.use(InputStream::readBytes)
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+        if (fresh != null) cache?.write("pictures", kept(path), fresh)
+        // An old copy beats a gap when the server cannot be reached.
+        return fresh ?: cache?.read("pictures", kept(path))
+    }
 
     /** Streams the game file into [sink]; [progress] receives bytes so far and the total (or -1). */
     fun download(game: Game, sink: java.io.OutputStream, progress: (Long, Long) -> Boolean) {

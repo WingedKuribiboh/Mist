@@ -819,7 +819,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         val rommConfigured get() = data.settings.rommUrl.isNotBlank() && data.settings.rommUser.isNotBlank()
 
-    fun romm() = Romm(data.settings.rommUrl, data.settings.rommUser, data.settings.rommPass)
+    private val storeCache by lazy {
+        com.mist.launcher.data.StoreCache(java.io.File(context.cacheDir, "store"))
+            .also { cache -> viewModelScope.launch(Dispatchers.IO) { cache.trim() } }
+    }
+
+    fun romm() = Romm(data.settings.rommUrl, data.settings.rommUser, data.settings.rommPass, storeCache)
 
     /** Adds a game to the download queue; it is saved under <ROM folder>/<platform slug>/ and then shows up in Library. */
     fun downloadRomm(game: Romm.Game) {
