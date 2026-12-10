@@ -153,6 +153,12 @@ private fun StoreBanner() {
     SectionHeader(com.mist.launcher.Section.STORE, Modifier.fillMaxWidth().padding(start = Dimens.margin, top = 4.dp, bottom = 12.dp))
 }
 
+/** One place in "Recently added": a game the server got, or an app with a new release. */
+private class Recent(
+    val key: String, val time: Long,
+    val game: Romm.Game? = null, val app: com.mist.launcher.data.Obtainium.Entry? = null,
+)
+
 // ---- what the page is showing ----
 
 private sealed interface Source {
@@ -207,21 +213,43 @@ fun StoreScreen(vm: MainViewModel) {
     var games by remember { mutableStateOf<List<Romm.Game>>(emptyList()) }
     var search by remember { mutableStateOf("") }
     var page by remember { mutableIntStateOf(0) }
+    // Android apps with a new release sit among the new games. What was saved shows at once.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val apps = remember {
+        (com.mist.launcher.data.Obtainium.pack(context) + com.mist.launcher.data.AndroidApps.added(context))
+            .distinctBy { it.id }.also { com.mist.launcher.data.AndroidApps.restore(context, it) }
+    }
+    LaunchedEffect(Unit) { com.mist.launcher.data.AndroidApps.refresh(context, apps) }
+    var showApp by remember { mutableStateOf<String?>(null) }
 
     // B leaves a platform, collection or search before it leaves the Store.
     SideEffect { vm.storeBack = { if (source != Source.Main) { source = Source.Main; search = ""; vm.focusedKey = lastShelf; vm.requestFocus(); true } else false } }
     DisposableEffect(Unit) { onDispose { vm.storeBack = null } }
 
     LaunchedEffect(client, reload) {
-        loading = true
         error = null
-        runCatching {
-            withContext(Dispatchers.IO) {
-                Triple(client.platforms(), client.collections(), client.games(null, null, "", 0, 20, newestFirst = true))
+        suspend fun front(from: Romm) = withContext(Dispatchers.IO) {
+            kotlinx.coroutines.coroutineScope {
+                val p = async { from.platforms() }
+                val c = async { from.collections() }
+                val n = async { from.games(null, null, "", 0, 20, newestFirst = true) }
+                Triple(p.await(), c.await(), n.await())
             }
-        }.onSuccess { (p, c, n) ->
-            platforms = listOf(STEAM_PLATFORM, ANDROID_PLATFORM) + p; collections = c; newest = n
-        }.onFailure { error = it.message ?: "Couldn't reach the server." }
+        }
+        fun show(it: Triple<List<Romm.Platform>, List<Romm.Collection>, List<Romm.Game>>) {
+            platforms = listOf(STEAM_PLATFORM, ANDROID_PLATFORM) + it.first
+            collections = it.second
+            newest = it.third
+        }
+        // What was there last time appears at once; the server's answer then replaces it.
+        val before = runCatching { front(client.saved) }.getOrNull()
+        if (before != null) show(before)
+        loading = before == null
+        runCatching { front(client) }.onSuccess { show(it) }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            if (before == null) error = it.message ?: "Couldn't reach the server."
+            else vm.toast("Showing the saved Store: ${it.message ?: "the server did not answer"}")
+        }
         loading = false
     }
     val steamLibrary = vm.data.steamLibrary
@@ -232,12 +260,13 @@ fun StoreScreen(vm: MainViewModel) {
         if (src == Source.Steam && !steamReady) return@LaunchedEffect
         loading = true
         error = null
-        runCatching {
+        games = emptyList()
+        suspend fun listed(from: Romm) =
             withContext(Dispatchers.IO) {
                 when (src) {
-                    is Source.OnPlatform -> client.games(src.platform.id, null, search, 0, 120)
-                    is Source.OnCollection -> client.games(null, src.collection.id, search, 0, 120)
-                    is Source.Results -> client.games(null, null, src.term, 0, 120)
+                    is Source.OnPlatform -> from.games(src.platform.id, null, search, 0, 120)
+                    is Source.OnCollection -> from.games(null, src.collection.id, search, 0, 120)
+                    is Source.Results -> from.games(null, null, src.term, 0, 120)
                     Source.Steam -> steamLibrary.sortedBy { it.name.lowercase() }
                         .filter { search.isBlank() || it.name.contains(search, ignoreCase = true) }.map { e ->
                         Romm.Game(
@@ -248,7 +277,19 @@ fun StoreScreen(vm: MainViewModel) {
                     Source.Main, Source.Android -> emptyList()
                 }
             }
-        }.onSuccess { list -> games = list.sortedWith(compareBy(titleOrder) { it.name }) }.onFailure { error = it.message ?: "Couldn't load games." }
+        fun show(list: List<Romm.Game>) {
+            games = list.sortedWith(compareBy(titleOrder) { it.name })
+        }
+        // Steam's list is on the phone already; the server's are shown as saved while it answers.
+        val before = if (src == Source.Steam) null else runCatching { listed(client.saved) }.getOrNull()
+        if (before != null) {
+            show(before)
+            loading = false
+        }
+        runCatching { listed(client) }.onSuccess { show(it) }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            if (before == null) error = it.message ?: "Couldn't load games."
+        }
         loading = false
     }
 
@@ -271,7 +312,7 @@ fun StoreScreen(vm: MainViewModel) {
     }
 
     if (source == Source.Android) {
-        AndroidStore(vm) { source = Source.Main; vm.focusedKey = lastShelf; vm.requestFocus() }
+        AndroidStore(vm, showApp) { showApp = null; source = Source.Main; vm.focusedKey = lastShelf; vm.requestFocus() }
         return
     }
 
@@ -455,21 +496,28 @@ fun StoreScreen(vm: MainViewModel) {
         return
     }
     val platformRows = platforms.chunked(PLATFORM_COLUMNS)
+    val monthAgo = System.currentTimeMillis() - 30L * 86_400_000
+    val updated = apps.mapNotNull { app ->
+        val release = (com.mist.launcher.data.AndroidApps.latest[app.id] as? com.mist.launcher.data.AndroidApps.Latest.Found)?.release
+        if (release == null || release.published < monthAgo) null else Recent("s:r:app:${app.id}", release.published, app = app)
+    }.sortedByDescending { it.time }.take(10)
+    // Newest first, games and apps together.
+    val recent = (newest.map { Recent("s:r:${it.id}", it.added, game = it) } + updated).sortedByDescending { it.time }
     // Every item of the list in order, so focus can be scrolled back to wherever it was.
     val layout = buildList {
         add("banner")
-        if (newest.isNotEmpty()) { add("h-r"); add("r") }
+        if (recent.isNotEmpty()) { add("h-r"); add("r") }
         if (platforms.isNotEmpty()) { add("h-p"); platformRows.forEach { add("pr:${it.first().id}") } }
         if (collections.isNotEmpty()) { add("h-c"); add("c") }
     }
-    val allKeys = newest.map { "s:r:${it.id}" } + platforms.map { "s:p:${it.id}" } + collections.map { "s:c:${it.id}" }
+    val allKeys = recent.map { it.key } + platforms.map { "s:p:${it.id}" } + collections.map { "s:c:${it.id}" }
     val target = vm.focusedKey?.takeIf { it in allKeys || it.startsWith("s:search") || it == "s:stop" || it == "s:server" }
         ?: lastShelf?.takeIf { it in allKeys } ?: allKeys.first()
 
     // Up and Down between the shelves go by position in each shelf rather than by where tiles happen to be drawn
     // (the Recently added capsules change width), and each shelf remembers the column you were last in.
     val shelves = buildList<Pair<String, List<String>>> {
-        if (newest.isNotEmpty()) add("r" to newest.map { "s:r:${it.id}" })
+        if (recent.isNotEmpty()) add("r" to recent.map { it.key })
         platformRows.forEachIndexed { i, row -> add("p$i" to row.map { "s:p:${it.id}" }); Unit }
         if (collections.isNotEmpty()) add("c" to collections.map { "s:c:${it.id}" })
     }
@@ -501,7 +549,7 @@ fun StoreScreen(vm: MainViewModel) {
             contentPadding = PaddingValues(top = 40.dp, bottom = 80.dp),
         ) {
             item("banner") { StoreBanner() }
-            if (newest.isNotEmpty()) {
+            if (recent.isNotEmpty()) {
                 item("h-r") {
                     Row(Modifier.fillMaxWidth().padding(end = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { StoreHeading("Recently added") }
@@ -520,23 +568,38 @@ fun StoreScreen(vm: MainViewModel) {
                         contentPadding = PaddingValues(start = Dimens.margin, end = 52.dp, top = 12.dp, bottom = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
-                        items(newest, key = { it.id }) { g ->
-                            val key = "s:r:${g.id}"
+                        items(recent, key = { it.key }) { entry ->
+                            val key = entry.key
+                            val onFocus = {
+                                lastShelf = key
+                                focusedRecent = key
+                                // The top shelf brings the banner back with it.
+                                scope.launch { kotlinx.coroutines.delay(250); listState.animateScrollToItem(0) }
+                                scope.launch {
+                                    rowState.revealWithRoom(recent.indexOf(entry), room)
+                                    kotlinx.coroutines.delay(320)
+                                    rowState.revealWithRoom(recent.indexOf(entry), room)
+                                }
+                                Unit
+                            }
+                            val g = entry.game
+                            if (g == null) {
+                                val app = entry.app!!
+                                AppTile(
+                                    vm, app, key, key == target, expanded = key == focusedRecent,
+                                    installed = context.packageManager.getLaunchIntentForPackage(app.id) != null,
+                                    accent = null, onFocus = onFocus, size = 132.dp, opened = 320.dp,
+                                ) {
+                                    showApp = app.id
+                                    source = Source.Android
+                                }
+                                return@items
+                            }
                             // Just the cover until selected, then it opens out into the capsule.
                             val width by androidx.compose.animation.core.animateDpAsState(if (key == focusedRecent) 320.dp else 96.dp, label = "capsule")
                             GameTile(
                                 vm, client, g, key, key == target, owned, Modifier.size(width, 132.dp), wide = true, expanded = key == focusedRecent,
-                                onFocus = {
-                                    lastShelf = key
-                                    focusedRecent = key
-                                    // The top shelf brings the banner back with it.
-                                    scope.launch { kotlinx.coroutines.delay(250); listState.animateScrollToItem(0) }
-                                    scope.launch {
-                                        rowState.revealWithRoom(newest.indexOf(g), room)
-                                        kotlinx.coroutines.delay(320)
-                                        rowState.revealWithRoom(newest.indexOf(g), room)
-                                    }
-                                },
+                                onFocus = onFocus,
                             ) { download(g) }
                         }
                     }
@@ -712,7 +775,9 @@ private fun PlatformTile(
         if (value.isEmpty()) {
             value = withContext(Dispatchers.IO) {
                 if (p.id == STEAM_PLATFORM.id || p.id == ANDROID_PLATFORM.id) return@withContext emptyList<String>()
-                runCatching { client.games(p.id, null, "", 0, 6).mapNotNull { it.cover }.take(3) }.getOrDefault(emptyList())
+                fun fan(from: Romm) = runCatching { from.games(p.id, null, "", 0, 6).mapNotNull { it.cover }.take(3) }.getOrNull()
+                // Which covers a card wears is not worth asking about every time.
+                fan(client.saved) ?: fan(client).orEmpty()
             }.also { platformCovers[p.id] = it }
         }
     }
