@@ -16,6 +16,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.mist.launcher.ui.AppRoot
+import com.mist.launcher.ui.confirm
 import com.mist.launcher.ui.cycleSort
 import com.mist.launcher.ui.downloadsMenu
 import com.mist.launcher.ui.libraryMenu
@@ -108,8 +109,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Once: offer to do the permission setup with root, if the device has it. */
+    private fun offerRoot() {
+        if (com.mist.launcher.data.Root.offered(this) || !vm.overlays.isEmpty()) return
+        val rooted = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/debug_ramdisk/su").any { java.io.File(it).exists() }
+        if (!rooted) return
+        com.mist.launcher.data.Root.markOffered(this)
+        vm.confirm(
+            // Menu titles are one line.
+            "Use root for setup and installs?",
+            "Use root",
+        ) {
+            vm.closeOverlays()
+            vm.useRoot()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        offerRoot()
         hideSystemBars()
         vm.refresh()
         com.mist.launcher.sidepanel.Ambient.setVisible(true)

@@ -105,6 +105,7 @@ private fun controlsMenu(vm: MainViewModel): List<Entry> {
 
 private fun systemMenu(vm: MainViewModel): List<Entry> {
     return listOf(
+        Entry("Root access", if (com.mist.launcher.data.Root.granted(vm.context)) "Granted" else "Not used") { vm.useRoot() },
         Entry("Usage access", if (vm.hasUsageAccess) "Granted" else "Needed") { requestUsageAccess(vm) },
         Entry("Default home app", "Choose") { vm.start(Intent(Settings.ACTION_HOME_SETTINGS))?.let(vm::toast) },
         Entry("Android settings", "Open") { vm.start(Intent(Settings.ACTION_SETTINGS))?.let(vm::toast) },

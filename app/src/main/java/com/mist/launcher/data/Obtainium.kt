@@ -15,6 +15,12 @@ object Obtainium {
 
     /** [id] is the Android package name. */
     class Entry(val id: String, val name: String, val url: String, private val json: JSONObject) {
+        /** The kind of source when the list names it; otherwise it is told from [url]. */
+        val source: String? get() = json.optString("overrideSource").takeIf { it.isNotEmpty() && it != "null" }
+
+        /** Obtainium's per-app rules for finding the right file. */
+        val settings: JSONObject get() = runCatching { JSONObject(json.optString("additionalSettings")) }.getOrElse { JSONObject() }
+
         /** Opens Obtainium offering to add this app with the pack's settings for it. */
         fun addLink(): Uri = Uri.parse("obtainium://app/" + Uri.encode(json.toString()))
     }
