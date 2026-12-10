@@ -1,8 +1,13 @@
 package com.mist.launcher.ui
 
+private fun sortName(title: String) = title.trim().trimStart('"', '\'', '(', '[', '.', '-')
+
+/** Orders titles so that each letter's titles sit together, which the letter jump relies on. */
+val titleOrder: Comparator<String> = compareBy<String>({ letterOf(it) }).thenBy { sortName(it).lowercase() }
+
 /** The letter a title is filed under; digits and symbols share one group. */
 private fun letterOf(title: String): Char {
-    val c = title.trim().trimStart('"', '\'', '(', '[', '.', '-').firstOrNull()?.uppercaseChar() ?: '#'
+    val c = sortName(title).firstOrNull()?.uppercaseChar() ?: '#'
     return if (c in 'A'..'Z') c else '#'
 }
 

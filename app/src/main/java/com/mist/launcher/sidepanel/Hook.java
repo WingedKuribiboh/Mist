@@ -64,6 +64,16 @@ public class Hook implements IXposedHookLoadPackage {
             XposedBridge.log(t);
         }
         try {
+            hideBarShading(p.classLoader);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+        try {
+            watchStatusBar(p.classLoader);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+        try {
             replaceVolumeDialog(p.classLoader);
         } catch (Throwable t) {
             XposedBridge.log(t);
@@ -145,6 +155,51 @@ public class Hook implements IXposedHookLoadPackage {
         });
     }
 
+    /** The dark band behind the gesture bar when a full-screen app is swiped. */
+    private void hideBarShading(ClassLoader cl) throws ClassNotFoundException {
+        Class<?> background = Class.forName(
+                SYSUI + ".statusbar.phone.BarTransitions$BarBackgroundDrawable", false, cl);
+        XposedBridge.hookAllMethods(background, "draw", new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                param.setResult(null);
+            }
+        });
+    }
+
+    /**
+     * Tells Mist whether the app in front wants a status bar, so Mist can show its pill there.
+     * Android's own bar stays hidden.
+     */
+    private void watchStatusBar(ClassLoader cl) throws ClassNotFoundException {
+        Class<?> queue = Class.forName(SYSUI + ".statusbar.CommandQueue", false, cl);
+        XposedBridge.hookAllMethods(queue, "onSystemBarAttributesChanged", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                try {
+                    Context context = (Context) Class.forName("android.app.ActivityThread")
+                            .getMethod("currentApplication").invoke(null);
+                    Boolean wanted = null;
+                    String app = "";
+                    for (Object arg : param.args) {
+                        if (arg instanceof String) app = (String) arg;
+                        if (arg != null && arg.getClass().getSimpleName().equals("InsetsVisibilities")) {
+                            // 0 is InsetsState.ITYPE_STATUS_BAR.
+                            wanted = (Boolean) arg.getClass().getMethod("getVisibility", int.class)
+                                    .invoke(arg, 0);
+                        }
+                    }
+                    if (wanted == null) return;
+                    boolean show = wanted && !app.equals(SYSUI) && !app.equals("com.mist.launcher");
+                    context.sendBroadcast(new Intent(StatusPill.ACTION).setPackage("com.mist.launcher")
+                            .putExtra("show", show).addFlags(Intent.FLAG_RECEIVER_FOREGROUND));
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+            }
+        });
+    }
+
     /** Shows the panel's volume pop-up whenever SystemUI is asked to show its own. */
     private void replaceVolumeDialog(ClassLoader cl) throws ClassNotFoundException {
         Class<?> callbacks = Class.forName(SYSUI + ".volume.VolumeDialogImpl$7", false, cl);
@@ -176,7 +231,7 @@ public class Hook implements IXposedHookLoadPackage {
                         LedSync.start(context);
                         SystemSounds.start(context);
                         volume = new VolumeOverlay(context);
-                        banner = new Banner(context);
+                        banner = new Banner(context, 2024);
                         AppSwitcher apps = new AppSwitcher(context);
                         apps.attach();
                         switcher = apps;
@@ -333,8 +388,12 @@ public class Hook implements IXposedHookLoadPackage {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 try {
-                    if (banner == null || !Boolean.TRUE.equals(param.getResult())) return;
-                    banner.post((StatusBarNotification) get(param.args[0], "mSbn"));
+                    if (!Boolean.TRUE.equals(param.getResult())) return;
+                    // As the system app, Mist draws its own banner; Android's pop-up is only silenced.
+                    if (!mistIsSystem()) {
+                        if (banner == null) return;
+                        banner.post((StatusBarNotification) get(param.args[0], "mSbn"));
+                    }
                     param.setResult(false);
                 } catch (Throwable t) {
                     XposedBridge.log(t);
@@ -379,6 +438,11 @@ public class Hook implements IXposedHookLoadPackage {
                 }
             }
         });
+    }
+
+    /** Whether the system module has made Mist the system's recents app. */
+    static boolean mistIsSystem() {
+        return new java.io.File("/system/system_ext/priv-app/Mist/Mist.apk").exists();
     }
 
     private static Object get(Object o, String name) throws Exception {

@@ -25,6 +25,8 @@ class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
     private var leftTriggerHeld = false
     private var rightTriggerHeld = false
+    private var leftKeyHeld = false
+    private var rightKeyHeld = false
     private var lastTrigger = 0L
 
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -159,8 +161,15 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_BUTTON_MODE -> if (released && vm.overlays.isEmpty()) vm.toggleSidebar()
             KeyEvent.KEYCODE_BUTTON_L1 -> if (event.action == KeyEvent.ACTION_DOWN) trigger(-1)
             KeyEvent.KEYCODE_BUTTON_R1 -> if (event.action == KeyEvent.ACTION_DOWN) trigger(1)
-            KeyEvent.KEYCODE_BUTTON_L2 -> if (firstDown) letter(-1)
-            KeyEvent.KEYCODE_BUTTON_R2 -> if (firstDown) letter(1)
+            // One pull arrives both as this key and as an axis value; whichever comes first counts.
+            KeyEvent.KEYCODE_BUTTON_L2 -> {
+                if (firstDown && !leftTriggerHeld) letter(-1)
+                leftKeyHeld = event.action == KeyEvent.ACTION_DOWN
+            }
+            KeyEvent.KEYCODE_BUTTON_R2 -> {
+                if (firstDown && !rightTriggerHeld) letter(1)
+                rightKeyHeld = event.action == KeyEvent.ACTION_DOWN
+            }
             KeyEvent.KEYCODE_BUTTON_Y -> if (released && free) vm.focusedOptions?.invoke()
             KeyEvent.KEYCODE_BUTTON_X -> if (released && free && vm.section == Section.LIBRARY) cycleSort(vm)
             KeyEvent.KEYCODE_BUTTON_START -> if (released && free) {
@@ -179,19 +188,25 @@ class MainActivity : ComponentActivity() {
         if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.action == MotionEvent.ACTION_MOVE) {
             val left = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
             val right = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
-            if (left > 0.6f && !leftTriggerHeld) letter(-1)
-            if (right > 0.6f && !rightTriggerHeld) letter(1)
-            leftTriggerHeld = left > 0.3f
-            rightTriggerHeld = right > 0.3f
+            // Held from the point it fires until nearly released, however slowly it is pulled.
+            if (left > 0.6f && !leftTriggerHeld) {
+                if (!leftKeyHeld) letter(-1)
+                leftTriggerHeld = true
+            } else if (left < 0.3f) {
+                leftTriggerHeld = false
+            }
+            if (right > 0.6f && !rightTriggerHeld) {
+                if (!rightKeyHeld) letter(1)
+                rightTriggerHeld = true
+            } else if (right < 0.3f) {
+                rightTriggerHeld = false
+            }
         }
         return super.dispatchGenericMotionEvent(event)
     }
 
     /** L2 and R2: skip to the previous or next letter in the list on screen. */
     private fun letter(step: Int) {
-        val now = SystemClock.uptimeMillis()
-        if (now - lastTrigger < 150) return
-        lastTrigger = now
         if (vm.overlays.isEmpty() && !vm.sidebarOpen) vm.letterJump?.invoke(step)
     }
 

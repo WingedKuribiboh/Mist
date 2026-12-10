@@ -17,7 +17,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -191,29 +192,60 @@ private fun Shelf(
         items(items, key = { it.id }) { item ->
             val key = "$prefix:${item.id}"
             val tileWidth = if (isWide(item)) height * 2.14f else width
+            val grow = if (isWide(item)) 1.03f else 1.09f
+            val accent = rememberArtAccent(item, vm.data.settings.accentMode)
+            var focused by remember { mutableStateOf(false) }
+            // The reflection follows its tile: the same growth, rounded corners and highlight, upside down.
+            val lift by androidx.compose.animation.core.animateFloatAsState(if (focused) 1f else 0f, label = "reflection")
             Column {
             ScreenFocusable(
                 vm, key, key == target,
                 onClick = { vm.play(item) },
-                modifier = Modifier.size(tileWidth, height).revealRoom(horizontal = 38.dp),
+                modifier = Modifier.size(tileWidth, height).revealRoom(horizontal = 38.dp)
+                    .onFocusChanged { focused = it.hasFocus },
                 options = { gameMenu(vm, item.id) },
                 onFocus = { onHighlight(item) },
-                grow = if (isWide(item)) 1.03f else 1.09f,
-                accent = rememberArtAccent(item, vm.data.settings.accentMode),
+                grow = grow,
+                accent = accent,
             ) { if (isWide(item)) WideCover(item, Modifier.fillMaxSize()) else Cover(item, Modifier.fillMaxSize()) }
             // The art mirrored under the tile, fading out like a polished shelf.
             Box(
-                Modifier.padding(top = 5.dp).size(tileWidth, REFLECTION_HEIGHT).clipToBounds()
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = 0.4f }
+                Modifier.padding(top = 5.dp).size(tileWidth, REFLECTION_HEIGHT)
+                    .graphicsLayer {
+                        val scale = 1f + (grow - 1f) * lift
+                        scaleX = scale
+                        scaleY = scale
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                        // A grown tile reaches lower; its reflection moves down with its edge.
+                        translationY = height.toPx() * (grow - 1f) / 2f * lift
+                        compositingStrategy = CompositingStrategy.Offscreen
+                        alpha = 0.4f + 0.15f * lift
+                    }
                     .drawWithContent {
                         drawContent()
+                        // The highlight and its glow, mirrored too.
+                        if (lift > 0f) {
+                            val edge = (accent?.let { androidx.compose.ui.graphics.lerp(it, Color.White, 0.2f) } ?: Palette.accent)
+                            val radius = Dimens.card.toPx()
+                            for (i in 4 downTo 0) {
+                                val line = (2 + i * 3).dp.toPx()
+                                drawRoundRect(
+                                    edge.copy(alpha = (if (i == 0) 1f else 0.12f) * lift),
+                                    size = androidx.compose.ui.geometry.Size(size.width, size.height * 2),
+                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius),
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(line),
+                                )
+                            }
+                        }
                         drawRect(
                             Brush.verticalGradient(0f to Color.White, 1f to Color.Transparent),
                             blendMode = BlendMode.DstIn,
                         )
-                    },
+                    }
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = Dimens.card, topEnd = Dimens.card)),
             ) {
-                val flipped = Modifier.requiredSize(tileWidth, height).graphicsLayer { scaleY = -1f }
+                // Aligned at the top, so that what shows is the mirror of the tile's bottom edge.
+                val flipped = Modifier.wrapContentHeight(Alignment.Top, unbounded = true).requiredSize(tileWidth, height).graphicsLayer { scaleY = -1f }
                 if (isWide(item)) WideCover(item, flipped) else Cover(item, flipped)
             }
             }

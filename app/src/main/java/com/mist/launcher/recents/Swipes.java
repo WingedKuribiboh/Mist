@@ -111,7 +111,7 @@ final class Swipes {
                     }
                     else if (run > slop * 2 && run > rise) {
                         sideways = pilfer();
-                        if (sideways) startSlide();
+                        if (sideways) startSlide(x > downX);
                     }
                 }
                 if (up && anim != null) anim.drag(downY - y, x - downX);
@@ -207,21 +207,30 @@ final class Swipes {
         Log.i(TAG, "home");
     }
 
-    /** From an app, the one used before it; from home, the last one used. -1 if there is none. */
-    private int otherTask() {
-        List<ActivityManager.RecentTaskInfo> tasks = recent();
-        List<ActivityManager.RecentTaskInfo> apps = new ArrayList<>();
-        for (ActivityManager.RecentTaskInfo task : tasks) {
-            String pkg = packageOf(task);
-            if (!pkg.isEmpty() && !MIST.equals(pkg) && !SYSUI.equals(pkg)
-                    && !task.baseIntent.hasCategory(Intent.CATEGORY_HOME)) {
-                apps.add(task);
+    // Swiping again soon after a switch carries on along the same list of apps, even though each
+    // switch moves the app to the front of the system's own list.
+    private static final long STEP_WINDOW_MS = 3000;
+    private final List<Integer> order = new ArrayList<>();
+    private int cursor;
+    private long lastStep;
+
+    /** The app one step older (or newer) than the one showing, or -1 at either end of the list. */
+    private int step(boolean older) {
+        if (order.isEmpty() || android.os.SystemClock.uptimeMillis() - lastStep > STEP_WINDOW_MS) {
+            List<ActivityManager.RecentTaskInfo> tasks = recent();
+            order.clear();
+            for (ActivityManager.RecentTaskInfo task : tasks) {
+                String pkg = packageOf(task);
+                if (!pkg.isEmpty() && !MIST.equals(pkg) && !SYSUI.equals(pkg)
+                        && !task.baseIntent.hasCategory(Intent.CATEGORY_HOME)) {
+                    order.add(task.taskId);
+                }
             }
+            // At home nothing is showing, so the first step lands on the newest app.
+            cursor = !tasks.isEmpty() && !order.isEmpty() && tasks.get(0).taskId == order.get(0) ? 0 : -1;
         }
-        if (apps.isEmpty()) return -1;
-        boolean inApp = tasks.get(0).taskId == apps.get(0).taskId;
-        if (inApp && apps.size() < 2) return -1;
-        return apps.get(inApp ? 1 : 0).taskId;
+        int to = cursor + (older ? 1 : -1);
+        return to < 0 || to >= order.size() ? -1 : order.get(to);
     }
 
     private boolean inApp() {
@@ -230,9 +239,9 @@ final class Swipes {
     }
 
     /** Starts the picture of the other app sliding in with the finger, when there is one. */
-    private void startSlide() {
+    private void startSlide(boolean older) {
         if (!inApp()) return;
-        int id = otherTask();
+        int id = step(older);
         if (id < 0) return;
         Point screen = new Point();
         context.getSystemService(DisplayManager.class)
@@ -244,7 +253,7 @@ final class Swipes {
     }
 
     private void previousApp(boolean fromLeft) {
-        int id = otherTask();
+        int id = step(fromLeft);
         if (id < 0) return;
         // The app dragged away leaves in the direction of the finger; the other comes in behind it.
         android.os.Bundle options = android.app.ActivityOptions.makeCustomAnimation(context,
@@ -254,6 +263,8 @@ final class Swipes {
     }
 
     private void switchTo(int id, android.os.Bundle options) {
+        cursor = Math.max(order.indexOf(id), 0);
+        lastStep = android.os.SystemClock.uptimeMillis();
         try {
             Class<?> atm = Class.forName("android.app.ActivityTaskManager");
             Object service = atm.getMethod("getService").invoke(null);

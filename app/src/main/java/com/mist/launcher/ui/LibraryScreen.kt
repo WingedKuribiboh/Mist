@@ -84,6 +84,20 @@ fun LibraryScreen(vm: MainViewModel) {
         onDispose { vm.letterJump = null }
     }
 
+    // Down from the pills, or up from the buttons below, returns to the game that was selected. The grid runs
+    // behind both, so Compose's own search finds no tile "below" a pill.
+    fun backToGrid(direction: Key) = Modifier.onPreviewKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown || e.key != direction || items.isEmpty()) return@onPreviewKeyEvent false
+        val to = items.indexOfFirst { it.id == vm.highlightId }.coerceAtLeast(0)
+        val gridIndex = if (sort == SortMode.PLATFORM) to + items.subList(0, to + 1).map { it.platform.id }.distinct().size else to
+        scope.launch {
+            if (grid.layoutInfo.visibleItemsInfo.none { it.key == items[to].id }) grid.scrollToItem(gridIndex)
+            vm.focusedKey = items[to].id
+            vm.requestFocus()
+        }
+        true
+    }
+
     val park = remember { androidx.compose.ui.focus.FocusRequester() }
     val parking = remember { booleanArrayOf(false) }
     DisposableEffect(Unit) {
@@ -124,6 +138,7 @@ fun LibraryScreen(vm: MainViewModel) {
                 }
                 ScreenFocusable(
                     vm, "tab:${t.key}", target == "tab:${t.key}",
+                    modifier = backToGrid(Key.DirectionDown),
                     onClick = { vm.tabKey = t.key },
                     options = { vm.toggleTabHidden(t.key) },
                     color = fill,
@@ -156,7 +171,7 @@ fun LibraryScreen(vm: MainViewModel) {
         // Search sits at the top right, long enough to read the current search and with an icon.
         ScreenFocusable(
             vm, "tool:search", target == "tool:search", onClick = { searchLibrary(vm) },
-            modifier = Modifier.padding(end = 18.dp).width(230.dp), focusedColor = Palette.accentDeep, radius = Dimens.pill,
+            modifier = backToGrid(Key.DirectionDown).padding(end = 18.dp).width(230.dp), focusedColor = Palette.accentDeep, radius = Dimens.pill,
         ) {
             Row(Modifier.padding(horizontal = 14.dp).height(Dimens.pillHeight), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Search, "Search", Modifier.size(18.dp), tint = Palette.text)
@@ -235,7 +250,7 @@ fun LibraryScreen(vm: MainViewModel) {
             }
         }
         // Sort at the bottom left, the menu at the bottom right.
-        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.align(Alignment.BottomCenter).then(backToGrid(Key.DirectionUp)).fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 32.dp), verticalAlignment = Alignment.CenterVertically) {
             Tool(vm, "tool:sort", target, "Sort: ${sort.label}") { cycleSort(vm) }
             Spacer(Modifier.weight(1f))
             Text(
