@@ -45,6 +45,7 @@ public final class ThemeProvider extends ContentProvider {
         Bundle theme = new Bundle();
         SharedPreferences prefs = getContext().getSharedPreferences("mist_overlay", Context.MODE_PRIVATE);
         theme.putBoolean("oled", prefs.getBoolean("oled", false));
+        theme.putBoolean("nintendoRom", prefs.getBoolean("nintendoRom", false));
         theme.putBoolean("switcherRow", prefs.getBoolean("switcherRow", false));
         theme.putBoolean("sounds", prefs.getBoolean("sounds", true));
         theme.putInt("accent", prefs.getInt("accent", 0xFF66C0F4));
