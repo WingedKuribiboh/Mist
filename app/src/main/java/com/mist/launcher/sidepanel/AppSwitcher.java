@@ -45,6 +45,8 @@ import de.robv.android.xposed.XposedBridge;
 @android.annotation.TargetApi(33)
 final class AppSwitcher {
     private static final int COLUMNS = 3;
+    /** The cards on screen at first; the rest are built once the opening animation is over. */
+    private static final int FIRST = 3 * COLUMNS;
     private static final float SELECTED_SCALE = 1.04f;
     // WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL (hidden; SystemUI may use it).
     private static final int WINDOW_TYPE = 2024;
@@ -59,7 +61,13 @@ final class AppSwitcher {
     private LinearLayout grid;
     private TextView empty;
     private int selected;
+    /** How many of the tasks have cards so far. */
+    private int built;
     private int pressed;
+    /** Waiting for the first pictures before showing. */
+    private boolean opening;
+    /** A card is growing into its app; buttons wait. */
+    private boolean launching;
     /** Opened over Android's recents screen, which must not be what is left behind. */
 
     private static final class Task {
@@ -68,6 +76,8 @@ final class AppSwitcher {
         CharSequence label;
         Drawable icon;
         View card;
+        ImageView picture;
+        Bitmap shot;
     }
 
     AppSwitcher(Context context) {
@@ -93,7 +103,7 @@ final class AppSwitcher {
             public void onReceive(Context c, Intent i) {
                 safely(() -> {
                     if (root != null) return;
-                    open();
+                    open(true);
                 });
             }
         }, new IntentFilter(Shortcut.ACTION_OVERVIEW), "android.permission.STATUS_BAR",
@@ -110,7 +120,7 @@ final class AppSwitcher {
     void show() {
         main.post(() -> safely(() -> {
             if (root != null) return;
-            open();
+            open(false);
         }));
     }
 
@@ -120,7 +130,7 @@ final class AppSwitcher {
             if (root != null) {
                 close();
             } else {
-                open();
+                open(false);
             }
         }));
     }
@@ -129,9 +139,28 @@ final class AppSwitcher {
         return Math.round(v * context.getResources().getDisplayMetrics().density);
     }
 
-    private void open() {
+    /**
+     * Takes the first screenful of pictures before appearing, so cards do not fill in afterwards.
+     * {@code fromSwipe}: the app has just been shrunk to where the first card sits.
+     */
+    private void open(boolean fromSwipe) {
+        if (opening) return;
+        opening = true;
         ThemeProvider.apply(context);
         load();
+        List<Task> first = new ArrayList<>(tasks.subList(0, Math.min(tasks.size(), FIRST)));
+        worker.post(() -> {
+            for (Task task : first) task.shot = snapshot(task.id);
+            main.post(() -> safely(() -> {
+                if (!opening) return;
+                opening = false;
+                present(fromSwipe);
+            }));
+        });
+    }
+
+    private void present(boolean fromSwipe) {
+        launching = false;
         selected = 0;
         pressed = 0;
 
@@ -188,26 +217,29 @@ final class AppSwitcher {
         lp.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         lp.setTitle("MistSwitcher");
+        // The window manager moves the finished picture on the graphics chip. SystemUI draws in
+        // software here, so animating the views themselves would redraw the screen every frame.
+        // After a swipe it only fades: the first card is already where the shrunk app is.
+        lp.windowAnimations = fromSwipe
+                ? android.R.style.Animation_Toast : android.R.style.Animation_Dialog;
         wm.addView(root, lp);
         Cues.play(Cues.Cue.OPEN);
-        enterCards();
-        root.setAlpha(0);
-        root.animate().alpha(1).setDuration(180).start();
+        enter();
     }
 
-    /** The cards settle into place one after another. */
-    private void enterCards() {
-        for (int i = 0; i < tasks.size(); i++) {
+    /** Puts the cards in their places at once; the window's own animation brings them in. */
+    private void enter() {
+        for (int i = 0; i < built; i++) {
             View card = tasks.get(i).card;
             float size = i == selected ? SELECTED_SCALE : 1f;
-            card.setAlpha(0);
-            card.setTranslationY(dp(18));
-            card.setScaleX(size * 0.94f);
-            card.setScaleY(size * 0.94f);
-            card.animate().alpha(1).translationY(0).scaleX(size).scaleY(size)
-                    .setStartDelay(Math.min(i, 8) * 22L).setDuration(240)
-                    .setInterpolator(new DecelerateInterpolator(2f)).start();
+            card.animate().cancel();
+            card.setScaleX(size);
+            card.setScaleY(size);
         }
+        final View showing = root;
+        main.postDelayed(() -> safely(() -> {
+            if (root == showing) buildRest();
+        }), 400);
     }
 
     private void pill(View v) {
@@ -226,12 +258,18 @@ final class AppSwitcher {
     }
 
     private void close() {
+        opening = false;
+        if (root == null) return;
+        Cues.play(Cues.Cue.BACK);
+        dismiss();
+    }
+
+    private void dismiss() {
         if (root == null) return;
         final View closing = root;
         root = null;
-        Cues.play(Cues.Cue.BACK);
-        closing.animate().alpha(0).setDuration(150)
-                .withEndAction(() -> safely(() -> wm.removeView(closing))).start();
+        launching = false;
+        safely(() -> wm.removeView(closing));
     }
 
     /** Newest first, without the launcher itself or system screens. */
@@ -274,25 +312,36 @@ final class AppSwitcher {
     private void fill() {
         grid.removeAllViews();
         empty.setVisibility(tasks.isEmpty() ? View.VISIBLE : View.GONE);
+        built = 0;
+        build(Math.min(tasks.size(), FIRST));
+        highlight();
+    }
+
+    private void buildRest() {
+        if (built >= tasks.size()) return;
+        build(tasks.size());
+        disableFocus(grid);
+        highlight();
+    }
+
+    private void build(int upTo) {
         Point screen = new Point();
         context.getDisplay().getRealSize(screen);
         int cardWidth = (screen.x - 2 * dp(Style.MARGIN - 6)) / COLUMNS - 2 * dp(6);
         int pictureHeight = cardWidth * screen.y / screen.x;
-        LinearLayout row = null;
-        for (int i = 0; i < tasks.size(); i++) {
-            if (i % COLUMNS == 0) {
-                row = new LinearLayout(context);
+        for (; built < upTo; built++) {
+            if (built % COLUMNS == 0) {
+                LinearLayout row = new LinearLayout(context);
                 row.setClipChildren(false);
                 grid.addView(row);
             }
-            Task task = tasks.get(i);
+            Task task = tasks.get(built);
             task.card = card(task, pictureHeight);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMargins(dp(6), dp(6), dp(6), dp(6));
-            row.addView(task.card, lp);
+            ((LinearLayout) grid.getChildAt(grid.getChildCount() - 1)).addView(task.card, lp);
         }
-        highlight();
     }
 
     private View card(Task task, int pictureHeight) {
@@ -312,10 +361,15 @@ final class AppSwitcher {
         });
         card.addView(picture, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, pictureHeight - dp(4)));
-        worker.post(() -> {
-            Bitmap shot = snapshot(task.id);
-            if (shot != null) main.post(() -> picture.setImageBitmap(shot));
-        });
+        task.picture = picture;
+        if (task.shot != null) {
+            picture.setImageBitmap(task.shot);
+        } else {
+            worker.post(() -> {
+                Bitmap shot = snapshot(task.id);
+                if (shot != null) main.post(() -> picture.setImageBitmap(task.shot = shot));
+            });
+        }
 
         LinearLayout name = new LinearLayout(context);
         name.setGravity(Gravity.CENTER_VERTICAL);
@@ -352,9 +406,12 @@ final class AppSwitcher {
                 ColorSpace space = (ColorSpace)
                         snapshot.getClass().getMethod("getColorSpace").invoke(snapshot);
                 if (buffer == null) return null;
-                // SystemUI's windows may draw in software, which cannot show a hardware bitmap.
+                // SystemUI's windows draw in software, which cannot show a hardware bitmap. Half
+                // size is plenty for a card and much quicker to draw.
                 Bitmap wrapped = Bitmap.wrapHardwareBuffer(buffer, space);
-                return wrapped == null ? null : wrapped.copy(Bitmap.Config.ARGB_8888, false);
+                if (wrapped == null) return null;
+                Bitmap copy = wrapped.copy(Bitmap.Config.ARGB_8888, false);
+                return Bitmap.createScaledBitmap(copy, copy.getWidth() / 2, copy.getHeight() / 2, true);
             }
         } catch (Throwable t) {
             XposedBridge.log(t);
@@ -367,7 +424,7 @@ final class AppSwitcher {
     }
 
     private void highlight() {
-        for (int i = 0; i < tasks.size(); i++) {
+        for (int i = 0; i < built; i++) {
             View card = tasks.get(i).card;
             boolean current = i == selected;
             GradientDrawable plain = new GradientDrawable();
@@ -393,8 +450,9 @@ final class AppSwitcher {
                 && key != KeyEvent.KEYCODE_DPAD_CENTER && key != KeyEvent.KEYCODE_ENTER) {
             return false;
         }
-        if (root == null) return true;
+        if (root == null || launching) return true;
         if (ev.getAction() == KeyEvent.ACTION_DOWN) {
+            safely(this::buildRest);
             if (ev.getRepeatCount() == 0) pressed = key;
             if (arrow) safely(() -> move(key));
         } else if (ev.getAction() == KeyEvent.ACTION_UP && key == pressed) {
@@ -432,6 +490,7 @@ final class AppSwitcher {
                 selected = Math.max(0, Math.min(selected, tasks.size() - 1));
                 Cues.play(Cues.Cue.SELECT);
                 fill();
+                buildRest();
                 disableFocus(grid);
             }
         } else if (key == KeyEvent.KEYCODE_BUTTON_Y) {
@@ -442,25 +501,47 @@ final class AppSwitcher {
         }
     }
 
+    /**
+     * The card's picture grows to fill the screen, and the app is brought up underneath it. The
+     * switcher goes only once the app is there, so nothing else is seen in between.
+     */
     private void switchTo() {
-        if (selected >= tasks.size()) return;
+        if (selected >= tasks.size() || launching || root == null) return;
         Task task = tasks.get(selected);
-        // The app grows out of its card.
-        Bundle options = null;
-        try {
-            int[] at = new int[2];
-            task.card.getLocationOnScreen(at);
-            options = android.app.ActivityOptions.makeScaleUpAnimation(task.card, 0, 0,
-                    Math.round(task.card.getWidth() * task.card.getScaleX()),
-                    Math.round(task.card.getHeight() * task.card.getScaleY())).toBundle();
-        } catch (Throwable t) {
-            XposedBridge.log(t);
-        }
-        close();
+        launching = true;
+        int[] at = new int[2];
+        int[] base = new int[2];
+        task.picture.getLocationOnScreen(at);
+        root.getLocationOnScreen(base);
+        float cardScale = task.card.getScaleX();
+        ImageView zoom = new ImageView(context);
+        zoom.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        zoom.setBackgroundColor(0xFF05070A);
+        zoom.setImageDrawable(task.picture.getDrawable());
+        root.addView(zoom, new FrameLayout.LayoutParams(root.getWidth(), root.getHeight()));
+        zoom.setPivotX(0);
+        zoom.setPivotY(0);
+        zoom.setScaleX(task.picture.getWidth() * cardScale / root.getWidth());
+        zoom.setScaleY(task.picture.getHeight() * cardScale / root.getHeight());
+        zoom.setTranslationX(at[0] - base[0]);
+        zoom.setTranslationY(at[1] - base[1]);
+        final View showing = root;
+        zoom.animate().scaleX(1).scaleY(1).translationX(0).translationY(0).setDuration(260)
+                .setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f))
+                .withEndAction(() -> safely(() -> {
+                    if (root != showing) return;
+                    bringUp(task);
+                    main.postDelayed(() -> safely(() -> {
+                        if (root == showing) dismiss();
+                    }), 380);
+                })).start();
+    }
+
+    private void bringUp(Task task) {
         try {
             Object service = service();
             service.getClass().getMethod("startActivityFromRecents", int.class, Bundle.class)
-                    .invoke(service, task.id, options);
+                    .invoke(service, task.id, null);
         } catch (Throwable t) {
             XposedBridge.log(t);
             // A task left over from before a restart can be gone; start the app afresh.

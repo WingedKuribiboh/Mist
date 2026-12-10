@@ -64,6 +64,16 @@ public class Hook implements IXposedHookLoadPackage {
             XposedBridge.log(t);
         }
         try {
+            hideBarShading(p.classLoader);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+        try {
+            watchStatusBar(p.classLoader);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+        try {
             replaceVolumeDialog(p.classLoader);
         } catch (Throwable t) {
             XposedBridge.log(t);
@@ -141,6 +151,51 @@ public class Hook implements IXposedHookLoadPackage {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
                 param.setResult(null);
+            }
+        });
+    }
+
+    /** The dark band behind the gesture bar when a full-screen app is swiped. */
+    private void hideBarShading(ClassLoader cl) throws ClassNotFoundException {
+        Class<?> background = Class.forName(
+                SYSUI + ".statusbar.phone.BarTransitions$BarBackgroundDrawable", false, cl);
+        XposedBridge.hookAllMethods(background, "draw", new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                param.setResult(null);
+            }
+        });
+    }
+
+    /**
+     * Tells Mist whether the app in front wants a status bar, so Mist can show its pill there.
+     * Android's own bar stays hidden.
+     */
+    private void watchStatusBar(ClassLoader cl) throws ClassNotFoundException {
+        Class<?> queue = Class.forName(SYSUI + ".statusbar.CommandQueue", false, cl);
+        XposedBridge.hookAllMethods(queue, "onSystemBarAttributesChanged", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                try {
+                    Context context = (Context) Class.forName("android.app.ActivityThread")
+                            .getMethod("currentApplication").invoke(null);
+                    Boolean wanted = null;
+                    String app = "";
+                    for (Object arg : param.args) {
+                        if (arg instanceof String) app = (String) arg;
+                        if (arg != null && arg.getClass().getSimpleName().equals("InsetsVisibilities")) {
+                            // 0 is InsetsState.ITYPE_STATUS_BAR.
+                            wanted = (Boolean) arg.getClass().getMethod("getVisibility", int.class)
+                                    .invoke(arg, 0);
+                        }
+                    }
+                    if (wanted == null) return;
+                    boolean show = wanted && !app.equals(SYSUI) && !app.equals("com.mist.launcher");
+                    context.sendBroadcast(new Intent(StatusPill.ACTION).setPackage("com.mist.launcher")
+                            .putExtra("show", show).addFlags(Intent.FLAG_RECEIVER_FOREGROUND));
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
             }
         });
     }

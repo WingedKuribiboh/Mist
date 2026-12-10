@@ -13,10 +13,15 @@ import android.util.Log;
 public final class NotesService extends NotificationListenerService {
     private static final String TAG = "MistNotes";
     private Banner banner;
+    private StatusPill pill;
 
     @Override
     public void onListenerConnected() {
         banner = new Banner(this, android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+        if (pill == null) {
+            pill = new StatusPill(this);
+            pill.attach();
+        }
         Log.i(TAG, "listening");
     }
 

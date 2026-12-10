@@ -135,6 +135,7 @@ final class Banner {
         lp.y = dp(8);
         lp.setFitInsetsTypes(0);
         lp.setTitle("MistBanner");
+        Overlays.asSystem(lp);
         wm.addView(view, lp);
         card = view;
         view.setAlpha(0);

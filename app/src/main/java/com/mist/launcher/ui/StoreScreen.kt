@@ -253,7 +253,7 @@ fun StoreScreen(vm: MainViewModel) {
                     Source.Main -> emptyList()
                 }
             }
-        }.onSuccess { games = it }.onFailure { error = it.message ?: "Couldn't load games." }
+        }.onSuccess { list -> games = list.sortedWith(compareBy(titleOrder) { it.name }) }.onFailure { error = it.message ?: "Couldn't load games." }
         loading = false
     }
 
