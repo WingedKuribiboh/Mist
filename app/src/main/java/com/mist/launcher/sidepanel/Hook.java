@@ -235,6 +235,7 @@ public class Hook implements IXposedHookLoadPackage {
                         created.attach();
                         panel = created;
                         LedSync.start(context);
+                        new AutoLayout(context, tileHost).start();
                         SystemSounds.start(context);
                         volume = new VolumeOverlay(context);
                         banner = new Banner(context, 2024);

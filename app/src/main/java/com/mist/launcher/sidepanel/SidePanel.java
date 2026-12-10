@@ -78,6 +78,7 @@ final class SidePanel {
     private static final String BRIGHTNESS = "mist:brightness";
     private static final String SETTINGS = "mist:settings";
     private static final String APPS = "mist:apps";
+    private static final String AUTO_LAYOUT = "mist:autolayout";
     private int ticks;
     private int pressed;
 
@@ -358,6 +359,10 @@ final class SidePanel {
         }
         addTab("Controller", "controllerStyle", bySpec,
                 "ledlights", "controllerStyle", "triggerInputMode");
+        for (Tab tab : tabs) {
+            // Beside the controller-style tile it drives.
+            if (tab.name.equals("Controller")) tab.rows.add(new Row(null, AUTO_LAYOUT));
+        }
         addTab("Performance", "performancemode", bySpec,
                 "performancemode", "fan", "battery");
         addTab("Other", null, bySpec, bySpec.keySet().toArray(new String[0]));
@@ -663,7 +668,7 @@ final class SidePanel {
 
     private static boolean isSwitch(String spec) {
         return spec.equals("ledlights") || spec.equals("bt") || spec.equals("dark")
-                || spec.equals("battery")
+                || spec.equals("battery") || spec.equals(AUTO_LAYOUT)
                 || spec.contains("KeepScreenOn");
     }
 
@@ -881,6 +886,11 @@ final class SidePanel {
                 settings();
                 return;
             }
+            if (spec.equals(AUTO_LAYOUT)) {
+                AutoLayout.setEnabled(context, !AutoLayout.enabled(context));
+                bind();
+                return;
+            }
             Runnable action = () ->
                     call(tile, "click", new Class<?>[]{View.class}, launchSource());
             if (leavesPanel(spec)) {
@@ -892,6 +902,7 @@ final class SidePanel {
         }
 
         void settings() {
+            if (spec.equals(AUTO_LAYOUT)) return;
             if (spec.equals(APPS)) {
                 click();
                 return;
@@ -907,6 +918,14 @@ final class SidePanel {
         }
 
         void bind() {
+            if (spec.equals(AUTO_LAYOUT)) {
+                label.setText("Auto Nintendo layout");
+                value.setVisibility(View.GONE);
+                icon.setImageDrawable(context.getDrawable(android.R.drawable.ic_menu_rotate));
+                icon.setImageTintList(ColorStateList.valueOf(Style.TEXT));
+                showSwitch(AutoLayout.enabled(context));
+                return;
+            }
             if (tile == null) {
                 boolean light = spec.equals(BRIGHTNESS);
                 label.setText(light ? "Brightness" : spec.equals(APPS) ? "Switch apps" : "Android settings");

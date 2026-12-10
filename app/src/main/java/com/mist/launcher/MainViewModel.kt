@@ -655,6 +655,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val error = if (item.gn != null) {
             openInGameNative(item.gn)
         } else if (item.rom != null) {
+            // For emulators that run many systems, the controller layout follows what was started.
+            context.getSharedPreferences("mist_overlay", android.content.Context.MODE_PRIVATE).edit()
+                .putBoolean("nintendoRom", item.platform.id in NINTENDO_PLATFORMS).apply()
             Emulators.launch(context, item.rom.uri, item.meta.launch ?: defaultLaunch(item))
         } else {
             openPackage(item.pkg!!)
@@ -662,6 +665,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (error != null) toast(error)
         else editMeta(item.id) { copy(lastPlayed = System.currentTimeMillis(), playCount = playCount + 1) }
     }
+
+    private val NINTENDO_PLATFORMS = setOf("nes", "snes", "gb", "gbc", "gba", "n64", "nds", "3ds", "gc", "wii")
 
     private fun defaultLaunch(item: Item): String {
         val rom = item.rom ?: return item.platform.launch
