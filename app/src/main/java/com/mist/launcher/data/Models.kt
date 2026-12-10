@@ -67,7 +67,20 @@ enum class HomeFilter(val label: String) {
 
 /** Where the highlight colour on a selected game comes from. */
 enum class AccentMode(val label: String) {
-    VIVID("Most vivid color in the art"), DOMINANT("Dominant color of the art"), FIXED("Always blue")
+    VIVID("Most vivid color in the art"), DOMINANT("Dominant color of the art"), FIXED("Always the glow color")
+}
+
+/** The interface's own highlight and glow: a light shade for edges and a deeper one for fills and glow. */
+enum class GlowColor(val label: String, val light: Long, val deep: Long) {
+    BLUE("Blue", 0xFF66C0F4, 0xFF1A9FFF),
+    TEAL("Teal", 0xFF5EE6D6, 0xFF00BFA5),
+    GREEN("Green", 0xFF8BE36B, 0xFF3DBE29),
+    YELLOW("Yellow", 0xFFFFE066, 0xFFF2B705),
+    ORANGE("Orange", 0xFFFFB066, 0xFFFF7A1A),
+    RED("Red", 0xFFFF7A7A, 0xFFE5383B),
+    PINK("Pink", 0xFFFF8AC9, 0xFFFF3D9A),
+    PURPLE("Purple", 0xFFC49BFF, 0xFF8B4DFF),
+    WHITE("White", 0xFFF2F5F8, 0xFFB8C4D0),
 }
 
 data class Settings(
@@ -93,6 +106,13 @@ data class Settings(
     val hiddenIcons: Set<String> = emptySet(),
     val appMenuOverlay: Boolean = true,
     val accentMode: AccentMode = AccentMode.VIVID,
+    val glow: GlowColor = GlowColor.BLUE,
+    /** The app switcher is one row that scrolls sideways, rather than a grid. */
+    val switcherRow: Boolean = false,
+    /** The joystick lights take the glow color. */
+    val ledGlow: Boolean = false,
+    /** A folder (tree uri) for downloaded artwork; empty keeps it inside Mist. */
+    val artFolder: String = "",
     val pokemonInPokeDaisy: Boolean = false,
     val sgdbKey: String = "",
     val rommUrl: String = "",

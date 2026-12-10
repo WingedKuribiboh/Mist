@@ -18,6 +18,8 @@ final class NotchSlider extends View {
     private List<String> names = new ArrayList<>();
     private int current = -1;
     private int dragging = -1;
+    /** A plain bar: no notches, and only the chosen value is written. It still moves in steps. */
+    boolean plain;
 
     NotchSlider(Context context, IntConsumer onPick) {
         super(context);
@@ -61,8 +63,11 @@ final class NotchSlider extends View {
         for (String name : names) widest = Math.max(widest, paint.measureText(name));
         if (widest > room) paint.setTextSize(10 * density * room / widest);
         for (int i = 0; i < names.size(); i++) {
-            paint.setColor(i <= shown ? Style.ACCENT_DEEP : Style.DIM);
-            canvas.drawCircle(x(i), y, 4 * density, paint);
+            if (plain && i != shown) continue;
+            if (!plain) {
+                paint.setColor(i <= shown ? Style.ACCENT_DEEP : Style.DIM);
+                canvas.drawCircle(x(i), y, 4 * density, paint);
+            }
             paint.setColor(i == shown ? Style.TEXT : Style.DIM);
             canvas.drawText(names.get(i), x(i), y + 22 * density, paint);
         }

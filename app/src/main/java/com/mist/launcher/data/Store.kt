@@ -44,6 +44,10 @@ class Store(context: Context) {
                 .put("uiSounds", s.uiSounds)
                 .put("ambient", s.ambient)
                 .put("muteSystemSounds", s.muteSystemSounds)
+                .put("glow", s.glow.name)
+                .put("switcherRow", s.switcherRow)
+                .put("ledGlow", s.ledGlow)
+                .put("artFolder", s.artFolder)
                 .put("oled", s.oled)
                 .put("hiddenIcons", JSONArray(s.hiddenIcons.toList()))
                 .put("appMenuOverlay", s.appMenuOverlay)
@@ -113,6 +117,10 @@ class Store(context: Context) {
                 uiSounds = s.optBoolean("uiSounds", def.uiSounds),
                 ambient = s.optBoolean("ambient", def.ambient),
                 muteSystemSounds = s.optBoolean("muteSystemSounds", def.muteSystemSounds),
+                glow = enumOr(s.optString("glow"), def.glow),
+                switcherRow = s.optBoolean("switcherRow", def.switcherRow),
+                ledGlow = s.optBoolean("ledGlow", def.ledGlow),
+                artFolder = s.optString("artFolder", def.artFolder),
                 oled = s.optBoolean("oled", def.oled),
                 hiddenIcons = s.optJSONArray("hiddenIcons")?.let { a -> strings(a).toSet() } ?: emptySet(),
                 appMenuOverlay = s.optBoolean("appMenuOverlay", def.appMenuOverlay),

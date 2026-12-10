@@ -17,6 +17,9 @@ import android.view.SurfaceControl;
 import android.view.animation.DecelerateInterpolator;
 import android.window.TaskSnapshot;
 
+import com.mist.launcher.sidepanel.Style;
+import com.mist.launcher.sidepanel.SwitcherShape;
+
 import java.lang.reflect.Method;
 
 /**
@@ -36,6 +39,9 @@ final class RecentsAnim {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final float width, height;
+    /** How the switcher is laid out, read as the swipe begins. */
+    private boolean rowSwitcher;
+    private float density = 1f;
     private final Done done;
 
     /** Pictures taken as apps are left, for the ones the system has none of. */
@@ -224,6 +230,9 @@ final class RecentsAnim {
 
     /** Asks the system for the animation. False if it would not take the request. */
     boolean begin(Context context) {
+        rowSwitcher = context.getSharedPreferences("mist_overlay", Context.MODE_PRIVATE)
+                .getBoolean("switcherRow", false);
+        density = context.getResources().getDisplayMetrics().density;
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                 .setComponent(new ComponentName(MIST, MIST + ".MainActivity"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -285,7 +294,10 @@ final class RecentsAnim {
         if (dead || ending || !ready || side) return false;
         ending = true;
         float fromScale = shownScale, fromX = shownX, fromY = shownY;
-        float toScale = 0.3125f, toX = width * 0.0198f, toY = height * 0.1204f;
+        boolean row = rowSwitcher;
+        float toScale = row ? SwitcherShape.ROW_WIDTH : 0.3125f;
+        float toX = row ? Style.MARGIN * density : width * 0.0198f;
+        float toY = row ? SwitcherShape.rowTop((int) width, (int) height, density) : height * 0.1204f;
         ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
         anim.setDuration(170);
         anim.setInterpolator(new DecelerateInterpolator(1.6f));

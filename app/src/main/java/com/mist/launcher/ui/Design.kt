@@ -30,11 +30,6 @@ object Dimens {
 fun SectionLabel(text: String, modifier: Modifier = Modifier, size: TextUnit = 13.sp, color: Color = Palette.accent) =
     Text(text, modifier, color = color, fontSize = size, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp)
 
-/** Large heading inside a screen. */
-@Composable
-fun ScreenTitle(text: String, modifier: Modifier = Modifier) =
-    Text(text, modifier, color = Palette.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-
 /** Small button used in toolbars: Home filter, Library tools, Store actions. */
 @Composable
 fun PillButton(
@@ -62,6 +57,25 @@ fun CtaButton(vm: MainViewModel, key: String, isTarget: Boolean, label: String, 
 @Composable
 fun MenuHeader(text: String, modifier: Modifier = Modifier) =
     Text(text.uppercase(), modifier, color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, maxLines = 1)
+
+/** A page's heading: the same icon and type as its entry in the Mist menu. */
+@Composable
+fun SectionHeader(section: com.mist.launcher.Section, modifier: Modifier = Modifier) {
+    val icon = when (section) {
+        com.mist.launcher.Section.HOME -> com.mist.launcher.R.drawable.ic_menu_home
+        com.mist.launcher.Section.LIBRARY -> com.mist.launcher.R.drawable.ic_menu_library
+        com.mist.launcher.Section.DISCORD -> com.mist.launcher.R.drawable.ic_menu_discord
+        com.mist.launcher.Section.STORE -> com.mist.launcher.R.drawable.ic_menu_store
+        com.mist.launcher.Section.SETTINGS -> com.mist.launcher.R.drawable.ic_menu_settings
+    }
+    androidx.compose.foundation.layout.Row(modifier, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        androidx.compose.material3.Icon(
+            androidx.compose.ui.res.painterResource(icon), null,
+            Modifier.size(20.dp), tint = Palette.accent,
+        )
+        androidx.compose.material3.Text(section.label, Modifier.padding(start = 12.dp), color = Palette.text, fontSize = 15.sp)
+    }
+}
 
 /** Button hints along the bottom of a menu. */
 @Composable

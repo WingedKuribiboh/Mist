@@ -67,22 +67,29 @@ fun AppRoot(vm: MainViewModel) = MistTheme {
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Sounds.init(appContext) } }
     // Read here, not inside the effect, so that changing a setting runs the effect again.
     val settings = vm.data.settings
-    LaunchedEffect(settings.muteSystemSounds) {
-        // The side panel module applies this one; tell it the value has changed.
+    LaunchedEffect(settings.muteSystemSounds, settings.glow, settings.ledGlow) {
+        // The system module applies these; tell it the values have changed.
         appContext.getSharedPreferences("mist_overlay", android.content.Context.MODE_PRIVATE).edit()
-            .putBoolean("muteSystem", settings.muteSystemSounds).apply()
+            .putBoolean("muteSystem", settings.muteSystemSounds)
+            .putInt("accent", settings.glow.light.toInt())
+            .putInt("accentDeep", settings.glow.deep.toInt())
+            .putBoolean("ledGlow", settings.ledGlow).apply()
         appContext.contentResolver.notifyChange(android.net.Uri.parse("content://com.mist.launcher.theme"), null)
     }
     SideEffect {
         Sounds.enabled = settings.uiSounds
         com.mist.launcher.sidepanel.Ambient.setWanted(settings.ambient)
         Palette.oled = settings.oled
+        Palette.glow = settings.glow
+        Lights.enabled = settings.ledGlow
+        com.mist.launcher.sidepanel.Style.glow(settings.glow.light.toInt(), settings.glow.deep.toInt())
         com.mist.launcher.sidepanel.Style.oled(settings.oled)
         com.mist.launcher.sidepanel.StatusStrip.hide(settings.hiddenIcons)
         MenuOverlayService.enabled = settings.appMenuOverlay
         appContext.getSharedPreferences("mist_overlay", android.content.Context.MODE_PRIVATE).edit()
             .putBoolean("enabled", settings.appMenuOverlay)
             .putBoolean("oled", settings.oled)
+            .putBoolean("switcherRow", settings.switcherRow)
             .putBoolean("sounds", settings.uiSounds)
             .putStringSet("hiddenIcons", settings.hiddenIcons).apply()
     }
@@ -202,7 +209,7 @@ private fun TopBar(vm: MainViewModel) {
             } else {
                 Modifier
             }
-            Text(vm.section.label.uppercase(), pill, color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            SectionHeader(vm.section, pill)
         }
         val busy = if (vm.scanning) "Scanning…" else vm.artStatus
         if (busy != null) Text(busy, Modifier.padding(start = 14.dp), color = Palette.accent, fontSize = 12.sp)

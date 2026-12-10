@@ -126,7 +126,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var artStatus by mutableStateOf<String?>(null)
         private set
     private var scrapeJob: Job? = null
-    private val artwork = ArtworkStore(app.filesDir)
+    private val artwork = ArtworkStore(app)
 
     fun update(change: (AppData) -> AppData) {
         data = change(data)
@@ -455,8 +455,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             for ((kind, url) in urls) {
                 // Older games lack some pictures; whatever is missing is simply skipped.
                 // A game without a tall cover falls back to its storefront picture.
-                val uri = runCatching { artwork.download(id, kind, url) }.getOrNull()
-                    ?: if (kind == SteamGridDb.Kind.GRID && image != null) runCatching { artwork.download(id, kind, image) }.getOrNull() else null
+                val uri = runCatching { artwork.download(id, kind, url, data.settings.artFolder) }.getOrNull()
+                    ?: if (kind == SteamGridDb.Kind.GRID && image != null) runCatching { artwork.download(id, kind, image, data.settings.artFolder) }.getOrNull() else null
                     ?: continue
                 editMeta(id) { withArt(kind, uri) }
             }
@@ -556,8 +556,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             for (entry in fresh) {
                 val id = "steam:${entry.appId}"
-                val uri = runCatching { artwork.download(id, SteamGridDb.Kind.GRID, com.mist.launcher.data.SteamStore.cover(entry.appId)) }.getOrNull()
-                    ?: runCatching { artwork.download(id, SteamGridDb.Kind.GRID, entry.image) }.getOrNull()
+                val uri = runCatching { artwork.download(id, SteamGridDb.Kind.GRID, com.mist.launcher.data.SteamStore.cover(entry.appId), data.settings.artFolder) }.getOrNull()
+                    ?: runCatching { artwork.download(id, SteamGridDb.Kind.GRID, entry.image, data.settings.artFolder) }.getOrNull()
                 if (uri != null) editMeta(id) { withArt(SteamGridDb.Kind.GRID, uri) }
             }
         }
@@ -694,6 +694,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var openFolderPicker: () -> Unit = {}
     var openImagePicker: () -> Unit = {}
     private var coverTarget: String? = null
+
+    var openArtFolderPicker: () -> Unit = {}
+
+    fun onArtFolderPicked(uri: Uri) {
+        val both = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, both) }
+            .onSuccess { setArtFolder(uri.toString()) }
+            .onFailure { toast("Mist can't write to that folder.") }
+    }
+
+    /** New artwork goes to [folder] (empty: inside Mist), and what is already downloaded moves there. */
+    fun setArtFolder(folder: String) {
+        if (folder == data.settings.artFolder) return
+        settings { copy(artFolder = folder) }
+        val all = data.meta.flatMap { (id, meta) -> SteamGridDb.Kind.entries.mapNotNull { kind -> meta.art(kind)?.let { Triple(id, kind, it) } } }
+        if (all.isEmpty()) return
+        toast("Moving artwork…")
+        viewModelScope.launch {
+            var moved = 0
+            for ((id, kind, uri) in all) {
+                val to = withContext(Dispatchers.IO) { artwork.move(uri, folder) } ?: continue
+                editMeta(id) { withArt(kind, to) }
+                moved++
+            }
+            toast("Moved $moved pictures.")
+        }
+    }
 
     fun pickCover(id: String) {
         coverTarget = id
@@ -962,7 +989,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun saveArt(id: String, kind: SteamGridDb.Kind, url: String) {
-        val uri = artwork.download(id, kind, url)
+        val uri = artwork.download(id, kind, url, data.settings.artFolder)
         val old = data.meta[id]?.art(kind)
         editMeta(id) { withArt(kind, uri) }
         artwork.discard(old)

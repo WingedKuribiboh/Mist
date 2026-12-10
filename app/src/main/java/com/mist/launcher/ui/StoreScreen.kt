@@ -146,18 +146,9 @@ private fun rememberStoreAccent(client: Romm, path: String?, mode: com.mist.laun
     return accent
 }
 
-/** The Store's title: an icon and a bold gradient wordmark. */
 @Composable
 private fun StoreBanner() {
-    Row(Modifier.fillMaxWidth().padding(start = Dimens.margin, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.Icon(Icons.Filled.ShoppingCart, null, Modifier.size(52.dp), tint = Palette.accent)
-        Text(
-            "Store", Modifier.padding(start = 20.dp),
-            style = com.mist.launcher.data.LogoFont.BLOCK_ITALIC.textStyle().copy(
-                brush = Brush.horizontalGradient(listOf(Color.White, Palette.accent)), fontSize = 56.sp, letterSpacing = 2.sp,
-            ),
-        )
-    }
+    SectionHeader(com.mist.launcher.Section.STORE, Modifier.fillMaxWidth().padding(start = Dimens.margin, top = 4.dp, bottom = 12.dp))
 }
 
 // ---- what the page is showing ----
@@ -180,7 +171,7 @@ fun StoreScreen(vm: MainViewModel) {
     }
     if (!vm.rommConfigured) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            ScreenTitle("Store")
+            SectionHeader(com.mist.launcher.Section.STORE, Modifier.padding(bottom = 12.dp))
             Text(
                 "Connect to your RomM server to browse and download games.",
                 Modifier.padding(top = 6.dp, bottom = 20.dp), color = Palette.dim, fontSize = 13.sp, textAlign = TextAlign.Center,
@@ -385,7 +376,7 @@ fun StoreScreen(vm: MainViewModel) {
         // The header scrolls away with the games.
         androidx.compose.foundation.lazy.LazyColumn(
             state = pageState,
-            modifier = Modifier.fillMaxSize().then(rowKeys),
+            modifier = Modifier.fillMaxSize().edgeFade(40.dp, 56.dp).then(rowKeys),
             contentPadding = PaddingValues(top = 40.dp, bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -430,7 +421,7 @@ fun StoreScreen(vm: MainViewModel) {
                         val key = "s:g:${g.id}"
                         val width by androidx.compose.animation.core.animateDpAsState(if (key == focusedGame) 300.dp else 104.dp, label = "capsule")
                         GameTile(
-                            vm, client, g, key, key == target, owned, Modifier.size(width, 144.dp).revealRoom(vertical = 38.dp), wide = true,
+                            vm, client, g, key, key == target, owned, Modifier.size(width, 144.dp).revealRoom(vertical = 60.dp), wide = true,
                             expanded = key == focusedGame, accentOverride = tileAccent,
                             onFocus = {
                                 focusedGame = key
@@ -497,7 +488,7 @@ fun StoreScreen(vm: MainViewModel) {
     }
     Box(Modifier.fillMaxSize().then(shelfKeys)) {
         androidx.compose.foundation.lazy.LazyColumn(
-            state = listState, modifier = Modifier.fillMaxSize(),
+            state = listState, modifier = Modifier.fillMaxSize().edgeFade(40.dp, 56.dp),
             contentPadding = PaddingValues(top = 40.dp, bottom = 80.dp),
         ) {
             item("banner") { StoreBanner() }

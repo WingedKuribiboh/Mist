@@ -2,8 +2,6 @@ package com.mist.launcher.sidepanel;
 
 import android.app.ActivityManager;
 import android.app.KeyguardManager;
-import android.content.ComponentName;
-import android.content.Intent;
 import android.content.Context;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
@@ -50,6 +48,10 @@ final class Gestures {
     private Zone zone;
     private float downX, downY;
     private boolean claimed;
+    /** The finger's speed along the swipe, in pixels a millisecond, from its last movement. */
+    private float speed;
+    private float lastTravel;
+    private long lastTime;
     private View toast;
     private final Runnable hideToast = this::hideToast;
 
@@ -71,11 +73,18 @@ final class Gestures {
                 downX = ev.getRawX();
                 downY = ev.getRawY();
                 claimed = false;
+                speed = 0;
+                lastTravel = 0;
+                lastTime = ev.getEventTime();
                 zone = context.getSystemService(KeyguardManager.class).isKeyguardLocked()
                         ? null : zoneAt(downX, downY);
                 break;
             case MotionEvent.ACTION_MOVE:
-                if (zone == null || claimed) return;
+                if (zone == null) return;
+                if (claimed) {
+                    follow(ev);
+                    return;
+                }
                 float slop = ViewConfiguration.get(context).getScaledTouchSlop();
                 float along = travel(ev);
                 float across = zone == Zone.PANEL || zone == Zone.MENU
@@ -83,21 +92,51 @@ final class Gestures {
                 if (along > slop && along > across) {
                     // The app, and Android's home gesture, are told the touch is over.
                     claimed = pilfer(backHandler);
+                    if (claimed) {
+                        hideToast();
+                        follow(ev);
+                    }
                 } else if (across > slop * 2) {
                     zone = null;
                 }
                 break;
             case MotionEvent.ACTION_UP:
-                if (zone != null && claimed && travel(ev) > dp(36)) act(zone);
+                if (zone != null && claimed) {
+                    if (zone == Zone.PANEL || zone == Zone.MENU) {
+                        // A flick opens it, as does bringing it well out; a flick back does not.
+                        float flick = context.getResources().getDisplayMetrics().density * 0.4f;
+                        release(speed > flick || speed > -flick && travel(ev) > dp(110));
+                    } else if (travel(ev) > dp(36)) {
+                        act(zone);
+                    }
+                }
                 zone = null;
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
             case MotionEvent.ACTION_CANCEL:
+                if (zone != null && claimed) release(false);
                 zone = null;
                 break;
             default:
                 break;
         }
+    }
+
+    /** The panel and the menu come out with the finger. */
+    private void follow(MotionEvent ev) {
+        if (zone != Zone.PANEL && zone != Zone.MENU) return;
+        float travel = travel(ev);
+        long time = ev.getEventTime();
+        if (time > lastTime) speed = (travel - lastTravel) / (time - lastTime);
+        lastTravel = travel;
+        lastTime = time;
+        if (zone == Zone.PANEL) panel.drag(travel);
+        else menu.drag(travel);
+    }
+
+    private void release(boolean open) {
+        if (zone == Zone.PANEL) panel.release(open);
+        else if (zone == Zone.MENU) menu.release(open);
     }
 
     /** How far the finger has moved in the direction this zone asks for. */
@@ -134,14 +173,6 @@ final class Gestures {
     private void act(Zone which) {
         hideToast();
         switch (which) {
-            case PANEL:
-                panel.show();
-                break;
-            case MENU:
-                // On the launcher it has a menu of its own.
-                if (onMist()) openMistsMenu();
-                else menu.show();
-                break;
             case BACK:
                 back();
                 break;
@@ -160,13 +191,6 @@ final class Gestures {
                 context.getSystemService(ActivityManager.class).getRunningTasks(1);
         return !tasks.isEmpty() && tasks.get(0).topActivity != null
                 && MIST.equals(tasks.get(0).topActivity.getPackageName());
-    }
-
-    private void openMistsMenu() {
-        context.startActivity(new Intent()
-                .setComponent(new ComponentName(MIST, MIST + ".MainActivity"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra("mist.menu", true));
     }
 
     private void show(View view, int gravity, int millis) {

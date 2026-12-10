@@ -18,8 +18,8 @@ public final class Style {
     public static int BG_TOP = 0xFF1B2838;
     public static int PANEL = 0xFF171D25;
     public static int CARD = 0xFF23303F;
-    public static final int ACCENT = 0xFF66C0F4;
-    public static final int ACCENT_DEEP = 0xFF1A9FFF;
+    public static int ACCENT = 0xFF66C0F4;
+    public static int ACCENT_DEEP = 0xFF1A9FFF;
     public static final int TEXT = 0xFFE8EEF3;
     public static final int TEXT_SOFT = 0xFFC4CDD6;
     public static final int DIM = 0xFF8F98A0;
@@ -35,6 +35,12 @@ public final class Style {
         BG_TOP = on ? 0xFF000000 : 0xFF1B2838;
         PANEL = on ? 0xFF000000 : 0xFF171D25;
         CARD = on ? 0xFF101317 : 0xFF23303F;
+    }
+
+    /** The highlight and glow color chosen in the launcher. */
+    public static void glow(int light, int deep) {
+        ACCENT = light;
+        ACCENT_DEEP = deep;
     }
 
     public static Drawable backdrop() {
