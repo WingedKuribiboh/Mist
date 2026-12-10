@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Android runs these; Windows line endings would break them.
+*.sh text eol=lf
+module/files/module.prop text eol=lf
