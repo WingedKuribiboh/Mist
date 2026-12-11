@@ -223,7 +223,9 @@ fun AndroidStore(vm: MainViewModel, show: String? = null, back: () -> Unit) {
     fun go(row: Int, column: Int) {
         val (index, inRow) = rows[row]
         scope.launch {
-            if (list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index)
+            val before = vm.focusedKey
+            if (!list.glidesTo { list.layoutInfo.visibleItemsInfo.any { it.index == index } }) list.scrollToItem(index)
+            if (vm.focusedKey != before) return@launch
             vm.focusedKey = inRow[column.coerceIn(0, inRow.lastIndex)]
             vm.requestFocus()
         }
@@ -335,7 +337,7 @@ fun AndroidStore(vm: MainViewModel, show: String? = null, back: () -> Unit) {
                                     open = key
                                     // The first row brings the header back with it.
                                     if (index == 0 && title == sections.first().first) {
-                                        scope.launch { kotlinx.coroutines.delay(250); list.animateScrollToItem(0) }
+                                        scope.launch { kotlinx.coroutines.delay(250); if (open == key) list.animateScrollToItem(0) }
                                     }
                                 },
                             ) { appMenu(entry) }

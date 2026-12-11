@@ -3,10 +3,6 @@
 package com.mist.launcher.ui
 
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.graphicsLayer
@@ -60,6 +56,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Date
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import kotlin.math.abs
+import com.mist.launcher.sidepanel.SwipeAway
+import com.mist.launcher.sidepanel.PanelMotion
+import com.mist.launcher.sidepanel.MenuView
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.Animatable
+import android.widget.FrameLayout
+import android.view.ViewConfiguration
 
 @Composable
 fun AppRoot(vm: MainViewModel) = MistTheme {
@@ -132,10 +138,16 @@ fun AppRoot(vm: MainViewModel) = MistTheme {
             }
             if (!floating) HintBar(vm.section)
         }
-        // A thin strip on the left edge opens the menu by touch.
+        // A thin strip on the left edge opens the menu by touch, where the system module is not there
+        // to do it. The module takes the touch over, which cancels this one; so open only on release,
+        // or the swipe would bring up both menus.
         Box(
             Modifier.fillMaxHeight().width(18.dp).pointerInput(Unit) {
-                detectHorizontalDragGestures { _, drag -> if (drag > 6f) vm.openSidebar() }
+                var across = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { across = 0f },
+                    onDragEnd = { if (across > 24.dp.toPx()) vm.openSidebar() },
+                ) { _, drag -> across += drag }
             },
         )
         Sidebar(vm)
@@ -171,30 +183,64 @@ private fun HeroBackground(vm: MainViewModel) {
     }
 }
 
-/** The section menu: hidden until Home is pressed. Laid out like the side panel, from the other edge. */
+/**
+ * The section menu: hidden until Home is pressed. It is the view shown over other apps, moving the
+ * same way, and a swipe to the left takes it away under the finger.
+ */
 @Composable
 private fun Sidebar(vm: MainViewModel) {
-    AnimatedVisibility(vm.sidebarOpen, enter = fadeIn(tween(200)), exit = fadeOut(tween(190))) {
-        Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))
-                .focusProperties { canFocus = false }
-                .clickable(remember { MutableInteractionSource() }, indication = null) { vm.closeSidebar() },
-        ) {
-            // The same view that is shown over other apps.
-            androidx.compose.ui.viewinterop.AndroidView(
-                factory = { context ->
-                    com.mist.launcher.sidepanel.MenuView(
-                        context, vm.section.name, vm.data.settings.swapAB,
-                        { vm.go(Section.valueOf(it)) }, { vm.toggleSidebar() },
-                    ).also { vm.sideMenu = it }
-                },
-                modifier = Modifier.animateEnterExit(
-                    enter = slideInHorizontally(tween(240, easing = LinearOutSlowInEasing)) { -it },
-                    exit = slideOutHorizontally(tween(190, easing = FastOutLinearInEasing)) { -it },
-                ).width(com.mist.launcher.sidepanel.MenuView.WIDTH_DP.dp).fillMaxHeight(),
-            )
-        }
+    val shown = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    suspend fun glide(to: Float) {
+        val full = if (to > shown.value) PanelMotion.OPEN_MS else PanelMotion.CLOSE_MS
+        val time = maxOf(100, (full * abs(to - shown.value)).toInt())
+        shown.animateTo(to, tween(time, easing = Easing { PanelMotion.settle(it) }))
     }
+    LaunchedEffect(vm.sidebarOpen) { glide(if (vm.sidebarOpen) 1f else 0f) }
+    val present by remember { derivedStateOf { vm.sidebarOpen || shown.value > 0f } }
+    if (!present) return
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { context ->
+            val density = context.resources.displayMetrics.density
+            val travel = PanelMotion.TRAVEL_DP * density
+            val swipe = object : SwipeAway.Listener {
+                var from = 0f
+
+                override fun start() {
+                    from = shown.value
+                }
+
+                override fun move(distance: Float) {
+                    scope.launch { shown.snapTo((from - distance / travel).coerceIn(0f, 1f)) }
+                }
+
+                override fun end(away: Boolean) {
+                    if (away) vm.closeSidebar() else scope.launch { glide(1f) }
+                }
+            }
+            SwipeAway(context, swipe, ViewConfiguration.get(context).scaledTouchSlop, false).apply {
+                setOnClickListener { vm.closeSidebar() }
+                isFocusable = false
+                defaultFocusHighlightEnabled = false
+                val menu = MenuView(
+                    context, vm.section.name, vm.data.settings.swapAB,
+                    { vm.go(Section.valueOf(it)) }, { vm.toggleSidebar() },
+                )
+                vm.sideMenu = menu
+                addView(
+                    menu,
+                    FrameLayout.LayoutParams((MenuView.WIDTH_DP * density).roundToInt(), FrameLayout.LayoutParams.MATCH_PARENT),
+                )
+            }
+        },
+        update = { view ->
+            val menu = view.getChildAt(0)
+            val width = MenuView.WIDTH_DP * view.resources.displayMetrics.density
+            menu.translationX = -width * (1f - PanelMotion.ease(shown.value))
+            view.setBackgroundColor(android.graphics.Color.argb((255 * PanelMotion.dim(shown.value)).roundToInt(), 0, 0, 0))
+        },
+        modifier = Modifier.fillMaxSize().focusProperties { canFocus = false },
+    )
 }
 
 @Composable

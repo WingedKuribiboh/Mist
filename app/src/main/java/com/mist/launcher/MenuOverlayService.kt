@@ -2,10 +2,9 @@ package com.mist.launcher
 
 import android.accessibilityservice.AccessibilityService
 import android.animation.ObjectAnimator
-import android.view.animation.AccelerateInterpolator
-import android.view.animation.DecelerateInterpolator
 import com.mist.launcher.sidepanel.Cues
 import com.mist.launcher.sidepanel.MenuView
+import com.mist.launcher.sidepanel.PanelMotion
 import com.mist.launcher.sidepanel.StatusStrip
 import com.mist.launcher.sidepanel.Style
 import android.content.ComponentName
@@ -102,9 +101,10 @@ class MenuOverlayService : AccessibilityService() {
         Cues.enabled = look.getBoolean("sounds", true)
         Cues.play(Cues.Cue.OPEN)
         sheet.translationX = -dp(MenuView.WIDTH_DP).toFloat()
-        sheet.animate().translationX(0f).setDuration(240).setInterpolator(DecelerateInterpolator(2f)).start()
+        sheet.animate().translationX(0f).setDuration(PanelMotion.OPEN_MS.toLong())
+            .setInterpolator { PanelMotion.ease(PanelMotion.settle(it)) }.start()
         root.background.alpha = 0
-        ObjectAnimator.ofInt(root.background, "alpha", 0, 102).setDuration(200).start()
+        ObjectAnimator.ofInt(root.background, "alpha", 0, 102).setDuration(PanelMotion.OPEN_MS.toLong()).start()
     }
 
     private fun hide() {
@@ -113,8 +113,9 @@ class MenuOverlayService : AccessibilityService() {
         Cues.play(Cues.Cue.BACK)
         val remove = Runnable { runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(view) } }
         val sheet = (view as ViewGroup).getChildAt(0)
-        sheet.animate().translationX(-sheet.width.toFloat()).setDuration(190).setInterpolator(AccelerateInterpolator(1.5f)).withEndAction(remove).start()
-        ObjectAnimator.ofInt(view.background, "alpha", 0).setDuration(190).start()
+        sheet.animate().translationX(-sheet.width.toFloat()).setDuration(PanelMotion.CLOSE_MS.toLong())
+            .setInterpolator { PanelMotion.ease(PanelMotion.settle(it)) }.withEndAction(remove).start()
+        ObjectAnimator.ofInt(view.background, "alpha", 0).setDuration(PanelMotion.CLOSE_MS.toLong()).start()
     }
 
     override fun onDestroy() {

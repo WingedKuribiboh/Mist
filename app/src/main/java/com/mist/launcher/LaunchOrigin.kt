@@ -8,30 +8,36 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
+import android.window.SplashScreen
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.PathInterpolator
+import android.view.animation.LinearInterpolator
 import java.lang.ref.WeakReference
 
 /**
- * The tile just pressed: its picture zooms up to fill the screen, and the app it opens starts
- * under that, so launching feels like jumping into the artwork.
+ * The tile just pressed turns into a portal ringed in its art's glow, the camera dives into it, and the app it
+ * opens fades in on the other side. See [PortalView] for the picture itself.
  */
 object LaunchOrigin {
-    private const val ZOOM_MS = 460L
-    private const val START_AT_MS = 260L
+    private const val DIVE_MS = 760L
+    /** How far into the dive the app is started, so that it loads while the camera is still moving. */
+    private const val START_AT = 0.45f
 
     private val main = Handler(Looper.getMainLooper())
     private var view: WeakReference<View>? = null
     private var area: Rect? = null
     private var picture: Bitmap? = null
+    private var glow = 0
     private var at = 0L
-    private var cover: ZoomView? = null
+    private var cover: PortalView? = null
 
-    fun mark(source: View, bounds: Rect) {
+    fun mark(source: View, bounds: Rect, color: Int) {
+        glow = color
         view = WeakReference(source)
         area = bounds
         at = SystemClock.uptimeMillis()
@@ -61,7 +67,7 @@ object LaunchOrigin {
             context.startActivity(intent)
             return
         }
-        val zoom = ZoomView(context, shot, RectF(r), root.width.toFloat(), root.height.toFloat())
+        val zoom = PortalView(context, shot, RectF(r), root.width.toFloat(), root.height.toFloat(), glow)
         cover?.let { (it.parent as? ViewGroup)?.removeView(it) }
         cover = zoom
         root.addView(zoom, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -74,13 +80,18 @@ object LaunchOrigin {
                 Class.forName("android.app.ActivityOptions\$OnAnimationFinishedListener"),
             ).invoke(null, context, R.anim.launch_in, R.anim.launch_hold, null, null, null) as ActivityOptions
         }.getOrElse { ActivityOptions.makeCustomAnimation(context, R.anim.launch_in, R.anim.launch_hold) }
+        // The dive is the splash screen: without this, Android puts the app's icon up between it and the app.
+        if (Build.VERSION.SDK_INT >= 33) options.setSplashScreenStyle(SplashScreen.SPLASH_SCREEN_STYLE_SOLID_COLOR)
         val bundle = options.toBundle()
+        // The dive runs at the system's animation speed, so the wait before starting the app has to as well.
+        val speed = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         main.postDelayed({
             runCatching { context.startActivity(intent, bundle) }.onFailure { clear() }
-        }, START_AT_MS)
+        }, (DIVE_MS * START_AT * speed).toLong())
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = ZOOM_MS
-            interpolator = PathInterpolator(0.3f, 0f, 0.2f, 1f)
+            duration = DIVE_MS
+            // Each part of the dive eases on its own.
+            interpolator = LinearInterpolator()
             addUpdateListener { zoom.fraction = it.animatedValue as Float }
             start()
         }
@@ -99,34 +110,5 @@ object LaunchOrigin {
         zoom.animate().alpha(0f).setDuration(180).withEndAction {
             (zoom.parent as? ViewGroup)?.removeView(zoom)
         }.start()
-    }
-
-    private class ZoomView(
-        context: Context,
-        private val bitmap: Bitmap,
-        private val from: RectF,
-        private val w: Float,
-        private val h: Float,
-    ) : View(context) {
-        var fraction = 0f
-            set(value) { field = value; invalidate() }
-
-        override fun onDraw(canvas: Canvas) {
-            val f = fraction
-            // The picture ends as large as fits the screen, with the rest going dark around it.
-            val fit = minOf(w / from.width(), h / from.height())
-            val endW = from.width() * fit
-            val endH = from.height() * fit
-            val toL = (w - endW) / 2f
-            val toT = (h - endH) / 2f
-            val l = from.left + (toL - from.left) * f
-            val t = from.top + (toT - from.top) * f
-            val r = from.right + (toL + endW - from.right) * f
-            val b = from.bottom + (toT + endH - from.bottom) * f
-            canvas.drawColor(android.graphics.Color.argb((235 * f).toInt(), 0, 0, 0))
-            canvas.drawBitmap(bitmap, null, RectF(l, t, r, b), paint)
-        }
-
-        private val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
     }
 }

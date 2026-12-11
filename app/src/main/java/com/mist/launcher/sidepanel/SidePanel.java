@@ -19,8 +19,8 @@ import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
@@ -208,34 +208,22 @@ final class SidePanel {
         onNotes = false;
         pressed = 0;
 
-        root = new FrameLayout(context) {
+        SwipeAway.Listener swipe = swipeAway();
+        // The menu takes a swipe at once, before a finger resting on a tile counts as a long press.
+        root = new SwipeAway(context, swipe,
+                ViewConfiguration.get(context).getScaledTouchSlop(), true) {
             @Override
             public boolean dispatchKeyEvent(KeyEvent ev) {
                 if (handleKey(ev)) return true;
                 return super.dispatchKeyEvent(ev);
             }
         };
-        root.setOnClickListener(v -> safely(() -> close(true)));
+        // A second window under the menu's, holding the notifications. A tap on it closes both.
+        // Further here, so that a notification card takes its own swipe first.
+        FrameLayout behind = new SwipeAway(context, swipe, dp(24), true);
+        behind.setOnClickListener(v -> safely(() -> close(true)));
 
-        LinearLayout panel = new LinearLayout(context) {
-            private float downX, downY;
-
-            /** A rightward swipe anywhere on the panel dismisses it. */
-            @Override
-            public boolean onInterceptTouchEvent(MotionEvent ev) {
-                if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    downX = ev.getRawX();
-                    downY = ev.getRawY();
-                } else if (ev.getActionMasked() == MotionEvent.ACTION_MOVE) {
-                    float dx = ev.getRawX() - downX;
-                    if (dx > dp(40) && dx > Math.abs(ev.getRawY() - downY) * 2) {
-                        safely(() -> close(true));
-                        return true;
-                    }
-                }
-                return false;
-            }
-        };
+        LinearLayout panel = new LinearLayout(context);
         panel.setClickable(true);
 
         rail = column();
@@ -295,31 +283,72 @@ final class SidePanel {
             rail.addView(tab.button, lp);
         }
 
-        int width = Math.min(dp(PANEL_DP), screen().x - dp(48));
+        int screenWidth = screen().x;
+        int width = Math.min(dp(PANEL_DP), screenWidth - dp(48));
         root.addView(panel, new FrameLayout.LayoutParams(
-                width, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         sheet = panel;
 
         // Notifications take the space left of the menu, when there is enough of it.
-        int free = screen().x - width;
+        int free = screenWidth - width;
         View noteList = notes.create();
+        int columnLeft = 0;
         if (free >= dp(240)) {
             int noteWidth = Math.min(dp(400), free - dp(32));
+            columnLeft = (free - noteWidth) / 2;
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                     noteWidth, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT);
-            lp.setMargins((free - noteWidth) / 2, dp(16), 0, dp(16));
-            root.addView(noteList, lp);
+            // Full height, so that cards fade away at the screen's own edges.
+            lp.leftMargin = columnLeft;
+            behind.addView(noteList, lp);
         }
-        // The notifications and the menu travel as one drawer, from off the right edge.
-        int travel = screen().x - (free >= dp(240) ? (free - Math.min(dp(400), free - dp(32))) / 2 : free);
         showTab(tabIndex);
         // Selection is drawn by this class, so Android's focus (and its white haze) stays off.
         disableFocus(root);
+        disableFocus(behind);
 
-        drawer = new Drawer(wm, root, params(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, "SideQSPanel"), travel, false);
+        // The notifications start stacked under the menu and spread out from it.
+        final int left = columnLeft;
+        drawer = new Drawer(wm, dp(PanelMotion.TRAVEL_DP),
+                PanelMotion.OPEN_MS, PanelMotion.CLOSE_MS);
+        WindowManager.LayoutParams under = params(screenWidth, ViewGroup.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_DIM_BEHIND, "SideQSNotes");
+        drawer.add(behind, under, (shown, lp) -> {
+            lp.x = PanelMotion.notesX(shown, screenWidth, width, left);
+            lp.alpha = PanelMotion.notesAlpha(shown);
+            lp.dimAmount = PanelMotion.dim(shown);
+        });
+        // Not touch modal, so that taps beside the menu reach the window underneath.
+        drawer.add(root, params(width, ViewGroup.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, "SideQSPanel"),
+                (shown, lp) -> lp.x = PanelMotion.menuX(shown, screenWidth, width));
         Cues.play(Cues.Cue.OPEN);
         main.post(refresh);
+    }
+
+    /** Swiping the open panel to the right brings it back out the way it came. */
+    private SwipeAway.Listener swipeAway() {
+        return new SwipeAway.Listener() {
+            private float pulled;
+
+            @Override
+            public void start() {
+                safely(() -> pulled = drawer.pulled());
+            }
+
+            @Override
+            public void move(float distance) {
+                safely(() -> {
+                    if (root != null) drawer.drag(pulled - distance);
+                });
+            }
+
+            @Override
+            public void end(boolean away) {
+                release(!away);
+            }
+        };
     }
 
     private void close(boolean animate) {

@@ -383,7 +383,10 @@ fun StoreScreen(vm: MainViewModel) {
         fun focusGame(index: Int) {
             val row = index / GAMES_PER_ROW
             pageScope.launch {
-                if (pageState.layoutInfo.visibleItemsInfo.none { it.index == row + 1 }) pageState.scrollToItem(row + 1)
+                val from = vm.focusedKey
+                if (!pageState.glidesTo { pageState.layoutInfo.visibleItemsInfo.any { it.index == row + 1 } }) pageState.scrollToItem(row + 1)
+                // Another press got there first.
+                if (vm.focusedKey != from) return@launch
                 vm.focusedKey = "s:g:${games[index].id}"
                 vm.requestFocus()
             }
@@ -476,7 +479,7 @@ fun StoreScreen(vm: MainViewModel) {
                             onFocus = {
                                 focusedGame = key
                                 // The first row brings the header back with it.
-                                if (index == 0) pageScope.launch { kotlinx.coroutines.delay(250); pageState.animateScrollToItem(0) }
+                                if (index == 0) pageScope.launch { kotlinx.coroutines.delay(250); if (focusedGame == key) pageState.animateScrollToItem(0) }
                             },
                         ) { download(g) }
                     }
@@ -534,7 +537,9 @@ fun StoreScreen(vm: MainViewModel) {
         val target = keys[(if (group(shelves[from].first) == "p" && group(name) == "p") column else shelfColumns[group(name)] ?: 0).coerceIn(0, keys.lastIndex)]
         scope.launch {
             val row = layout.indexOf(if (name == "r" || name == "c") name else "pr:${platformRows[name.drop(1).toInt()].first().id}")
-            if (listState.layoutInfo.visibleItemsInfo.none { it.index == row }) listState.scrollToItem(row)
+            val before = vm.focusedKey
+            if (!listState.glidesTo { listState.layoutInfo.visibleItemsInfo.any { it.index == row } }) listState.scrollToItem(row)
+            if (vm.focusedKey != before) return@launch
             val inner = when (name) { "r" -> rowState; "c" -> collectionState; else -> null }
             val index = keys.indexOf(target)
             if (inner != null && inner.layoutInfo.visibleItemsInfo.none { it.index == index }) inner.scrollToItem(index)
@@ -574,7 +579,7 @@ fun StoreScreen(vm: MainViewModel) {
                                 lastShelf = key
                                 focusedRecent = key
                                 // The top shelf brings the banner back with it.
-                                scope.launch { kotlinx.coroutines.delay(250); listState.animateScrollToItem(0) }
+                                scope.launch { kotlinx.coroutines.delay(250); if (focusedRecent == key) listState.animateScrollToItem(0) }
                                 scope.launch {
                                     rowState.revealWithRoom(recent.indexOf(entry), room)
                                     kotlinx.coroutines.delay(320)

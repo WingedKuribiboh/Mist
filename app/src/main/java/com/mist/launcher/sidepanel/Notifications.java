@@ -31,6 +31,8 @@ import de.robv.android.xposed.XposedBridge;
 
 /** The notification list shown beside the menu, fed by SystemUI's own notification listener. */
 final class Notifications {
+    private static final int FADE_DP = 56;
+
     /** Set by the hook when SystemUI creates its listener. */
     static volatile NotificationListenerService listener;
 
@@ -59,10 +61,13 @@ final class Notifications {
     View create() {
         scroller = new ScrollView(context);
         scroller.setVerticalScrollBarEnabled(false);
+        // Cards fade away at the edges, as the Store's and Library's capsules do.
+        scroller.setVerticalFadingEdgeEnabled(true);
+        scroller.setFadingEdgeLength(dp(FADE_DP));
         list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
-        // Room around the cards for the focus glow.
-        list.setPadding(dp(8), dp(8), dp(8), dp(8));
+        // Room around the cards for the focus glow, and clear of the screen's top and bottom.
+        list.setPadding(dp(8), dp(24), dp(8), dp(24));
         list.setClipChildren(false);
         list.setClipToPadding(false);
         scroller.addView(list);
@@ -321,8 +326,9 @@ final class Notifications {
             card.setBackground(current
                     ? Style.focused(context, Style.CARD, Style.RADIUS) : plain);
             if (current) {
-                card.post(() -> card.requestRectangleOnScreen(
-                        new Rect(0, 0, card.getWidth(), card.getHeight())));
+                // With room to spare, so the selected card is never in the fade.
+                card.post(() -> card.requestRectangleOnScreen(new Rect(
+                        0, -dp(FADE_DP), card.getWidth(), card.getHeight() + dp(FADE_DP))));
             }
         }
     }

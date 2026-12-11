@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mist quick panel motion</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0a0f14;color:#e8eef3;font:14px system-ui,sans-serif;display:flex;height:100vh;overflow:hidden}
+main{flex:1;min-width:0;display:flex;flex-direction:column;padding:16px;gap:12px;overflow:auto}
+aside{width:360px;flex:none;overflow:auto;background:#141b23;padding:14px 16px 40px;border-left:1px solid #23303f}
+button,select{background:#23303f;color:inherit;border:0;border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}
+button:hover{background:#2d3d50}
+button.on{background:#1a9fff}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.bar span{color:#8f98a0;margin-right:4px}
+#frame{position:relative;width:100%;flex:none}
+#stage{position:absolute;left:0;top:0;width:853px;height:480px;transform-origin:0 0;overflow:hidden;border-radius:10px;
+  background:radial-gradient(circle at 25% 35%,#7a3f8f 0,transparent 45%),radial-gradient(circle at 70% 75%,#1f7a68 0,transparent 45%),#223049;
+  touch-action:none;user-select:none;cursor:grab}
+#game{position:absolute;left:46px;bottom:30px;font-size:34px;font-weight:800;opacity:.35}
+#cards{display:contents}
+#scrim{position:absolute;inset:0;background:#000;opacity:0}
+.layer{position:absolute;left:0;top:0;will-change:transform}
+#edge{position:absolute;right:0;top:0;width:24px;height:448px;background:linear-gradient(90deg,transparent,#66c0f440);z-index:1}
+#body{width:304px;height:480px;background:linear-gradient(#1b2838,#0e141b);display:flex;flex-direction:column}
+#rail{width:56px;height:480px;background:#171d25;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+#rail i{width:44px;height:44px;border-radius:15px;display:grid;place-items:center;font-style:normal;color:#8f98a0;font-size:18px}
+#rail i:first-child{background:#23303f;color:#e8eef3}
+.head{display:flex;justify-content:space-between;align-items:center;padding:10px 12px 8px 18px;font-size:15px}
+.pill{background:#0006;border-radius:15px;padding:5px 10px;font-size:12px}
+.row{margin:4px 12px;background:#23303f;border-radius:8px;height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:15px}
+.row.tall{height:92px;display:block;padding-top:16px}
+.track{height:6px;background:#4a5868;border-radius:3px;margin-top:22px}
+.track b{display:block;width:62%;height:6px;background:#1a9fff;border-radius:3px}
+.pair{display:flex;gap:8px;margin:4px 12px}
+.pair div{flex:1;height:84px;background:#23303f;border-radius:8px;display:grid;place-content:center;text-align:center;font-size:13px}
+small{display:block;color:#8f98a0;font-size:12px}
+.legend{margin-top:auto;background:#0006;color:#8f98a0;font-size:11px;padding:6px 18px}
+.card{width:384px;height:78px;background:#23303f;border-radius:8px;display:flex;gap:10px;padding:10px 12px;box-shadow:0 3px 10px #0006;transform-origin:50% 0;overflow:hidden}
+.card em{width:26px;height:26px;border-radius:50%;flex:none}
+.card p{font-weight:700;font-size:14px;white-space:nowrap}
+.card span{color:#c4cdd6;font-size:12px}
+.card div{min-width:0}
+#back{position:absolute;left:0;top:0;width:400px;border-radius:12px;background:#0e141bd9}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#66c0f4;margin:18px 0 8px}
+h2:first-child{margin-top:0}
+label{display:grid;grid-template-columns:128px 1fr 58px;gap:8px;align-items:center;margin:5px 0;color:#c4cdd6}
+label output{text-align:right;color:#8f98a0;font-variant-numeric:tabular-nums}
+label select{grid-column:2/4;padding:5px 8px}
+input[type=range]{width:100%;accent-color:#1a9fff}
+.note{color:#8f98a0;font-size:12px;margin:6px 0}
+.heavy::after{content:" ●";color:#ffb454}
+#graph{width:100%;max-width:853px;height:150px;background:#141b23;border-radius:10px;flex:none}
+#out{width:100%;height:80px;background:#141b23;color:#8f98a0;border:0;border-radius:8px;padding:8px;font:12px ui-monospace,monospace;display:none;flex:none}
+.keys{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#8f98a0}
+.keys i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+@media(max-width:900px){body{flex-direction:column;height:auto;overflow:auto}aside{width:auto}main{overflow:visible;flex:none}}
+</style>
+
+<main>
+  <div class="bar" id="presets"><span>Start from</span></div>
+  <div id="frame">
+    <div id="stage">
+      <div id="game">A GAME OR APP</div>
+      <div id="scrim"></div>
+      <div id="edge"></div>
+      <div id="back" class="layer"></div>
+      <div id="cards"></div>
+      <div id="rail" class="layer"><i>◉</i><i>🎮</i><i>⚡</i><i>⋯</i></div>
+      <div id="body" class="layer">
+        <div class="head">System<div class="pill">78% &nbsp;9:41</div></div>
+        <div class="row tall">Brightness<div class="track"><b></b></div></div>
+        <div class="pair"><div>Wi-Fi<small>Home</small></div><div>Bluetooth<small>On</small></div></div>
+        <div class="pair"><div>Screen cast<small>Off</small></div><div>Screen record<small>Start</small></div></div>
+        <div class="row">Switch apps<span>›</span></div>
+        <div class="row">Android settings<span>›</span></div>
+        <div class="legend">A Open &nbsp;&nbsp; B Close &nbsp;&nbsp; L1/R1 Tab</div>
+      </div>
+    </div>
+  </div>
+  <div class="bar">
+    <button id="toggle">Open / close</button>
+    <button id="loop">Loop</button>
+    <button class="speed on" data-s="1">1×</button>
+    <button class="speed" data-s="0.5">½×</button>
+    <button class="speed" data-s="0.15">Slow</button>
+    <button id="copy">Copy my settings</button>
+  </div>
+  <label style="max-width:853px">Scrub by hand<input type="range" id="scrub" min="0" max="1" step="0.001" value="0"><output id="scrubOut">0%</output></label>
+  <p class="note">Drag in from the blue strip on the right edge to pull it like on the device. Click the dimmed area or swipe the menu right to close. Space also opens and closes.</p>
+  <textarea id="out" readonly></textarea>
+  <svg id="graph" viewBox="0 0 853 150" preserveAspectRatio="none"></svg>
+  <div class="keys" id="keys"></div>
+</main>
+<aside id="controls"></aside>
+
+<script>
+const $=id=>document.getElementById(id);
+const W=853,H=480,MENU=360,RAIL=56,NOTE_X=46,NOTE_TOP=24,NOTE_W=384,CARD_H=78,GAP=8;
+const NOTES=[
+  ['#1a9fff','Steam Link','Your PC is ready to stream'],
+  ['#4caf50','Obtainium','2 apps have updates'],
+  ['#e91e63','Messages','Are you still playing?'],
+  ['#ff9800','Syncthing','Saves are up to date'],
+];
+
+const CURVES={out:'Ease out',inout:'Ease in and out',linear:'Linear',spring:'Overshoot'};
+const timing=(start,end,curve,power)=>({start,end,curve,power});
+const BASE={
+  menu:timing(0,1,'linear',2),
+  rail:timing(0,1,'linear',2),
+  notes:timing(0,1,'linear',2),
+  cards:timing(0,1,'linear',2),
+  stack:'ride',order:'behind',peek:0,shade:0,
+  tuck:0,railTuck:0,
+  pile:0,pileScale:0,pileFade:0,stagger:0,slide:0,backing:0,
+  travel:807,openMs:280,closeMs:280,ease:3.6,dim:0.4,
+};
+const make=o=>{const s=structuredClone(BASE);for(const k in o)s[k]=typeof o[k]=='object'?{...s[k],...o[k]}:o[k];return s};
+const PRESETS={
+  'Today':make({}),
+  'Stacked deck':make({menu:timing(0,.65,'out',2),notes:timing(.2,1,'out',2.2),cards:timing(.3,1,'out',2),
+    stack:'tuck',peek:22,shade:.35,pile:1,pileScale:.05,pileFade:.15,travel:420,openMs:380,closeMs:280}),
+  'Parallax':make({menu:timing(0,.7,'out',1.6),notes:timing(0,1,'inout',1.8),stack:'tuck',peek:40,shade:.25,travel:460,openMs:360}),
+  'Card cascade':make({menu:timing(0,.6,'out',2.4),notes:timing(.15,.85,'out',2),cards:timing(.25,1,'out',2.5),
+    stack:'tuck',peek:14,shade:.2,pile:.4,stagger:.12,slide:60,travel:420,openMs:440}),
+  'Layers unfold':make({menu:timing(.1,.75,'out',2),rail:timing(.35,.9,'spring',1.4),notes:timing(.3,1,'spring',1.2),
+    cards:timing(.45,1,'out',2),stack:'tuck',peek:18,shade:.3,railTuck:56,pile:1,pileScale:.04,travel:420,openMs:460}),
+};
+
+let S=structuredClone(PRESETS['Stacked deck']);
+try{const saved=JSON.parse(localStorage.getItem('mist-qa-motion'));if(saved&&saved.menu)S=make(saved)}catch(e){}
+
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+function curve(x,t){
+  if(t.curve=='out')return 1-Math.pow(1-x,t.power);
+  if(t.curve=='inout')return x<.5?Math.pow(2*x,t.power)/2:1-Math.pow(2-2*x,t.power)/2;
+  if(t.curve=='spring'){const k=t.power,u=x-1;return 1+(k+1)*u*u*u+k*u*u}
+  return x;
+}
+const at=(p,t,delay=0)=>{
+  const start=t.start+delay,end=Math.max(start+.02,t.end);
+  return curve(clamp((p-start)/(end-start)),t);
+};
+
+const cards=NOTES.map(([c,a,m],i)=>{
+  const d=document.createElement('div');
+  d.className='card layer';
+  d.innerHTML=`<em style="background:${c}"></em><div><small>${a}</small><p>${m}</p><span>Just now</span></div>`;
+  $('cards').prepend(d);                     // the first card sits on top of the pile
+  return d;
+});
+
+let progress=0;
+function place(el,x,y,scale=1){el.style.transform=`translate(${x}px,${y}px) scale(${scale})`}
+function render(){
+  const p=progress;
+  const m=at(p,S.menu);
+  // Left edge of the whole menu, rail first. Today it and the notifications are one wide drawer.
+  const menuX=S.stack=='ride'?W-MENU+(W-NOTE_X)*(1-m):W-MENU*m;
+  const bodyX=menuX+RAIL;
+  const r=at(p,S.rail);
+  const railX=menuX+S.railTuck*(1-r);
+  place($('body'),bodyX,0);
+  place($('rail'),railX,0);
+  $('rail').style.display=menuX>=W?'none':'';
+  $('rail').style.zIndex=S.railTuck?3:5;
+  $('body').style.zIndex=4;
+
+  const n=at(p,S.notes);
+  // Where the notifications wait before they spread out.
+  const ride=S.stack=='tuck'
+      ? lerp(W,menuX-S.peek,clamp(p*6))       // under the menu, peeking out past its edge
+      : S.stack=='own' ? W                    // from off screen, independently of the menu
+      : menuX-(W-MENU-NOTE_X);                // rigidly beside the menu, as today
+  const noteX=S.stack=='ride'?ride:lerp(ride,NOTE_X,n);
+  const spread=S.stack=='ride'?1:clamp(n);
+  const z=S.order=='behind'?2:6;
+  const listH=NOTES.length*(CARD_H+GAP)+GAP;
+  const c0=at(p,S.cards);
+  const pileTop=NOTE_TOP+S.tuck;
+  NOTES.forEach((_,i)=>{
+    const c=at(p,S.cards,i*S.stagger);
+    const openY=NOTE_TOP+i*(CARD_H+GAP);
+    const piledY=pileTop+i*lerp(CARD_H+GAP,10,S.pile);
+    const y=lerp(piledY,openY,c);
+    const scale=1-S.pileScale*i*(1-clamp(c));
+    const x=noteX+8+S.slide*i*(1-c);
+    const el=cards[i];
+    place(el,x,y,scale);
+    el.style.zIndex=z;
+    el.style.opacity=clamp(1-S.pileFade*i*(1-clamp(c)));
+    el.style.filter=`brightness(${1-S.shade*(1-spread)})`;
+    el.style.display=noteX>=W?'none':'';
+  });
+  const back=$('back');
+  back.style.display=S.backing&&noteX<W?'':'none';
+  back.style.opacity=S.backing;
+  back.style.height=lerp(CARD_H+16+(NOTES.length-1)*lerp(CARD_H+GAP,10,S.pile),listH,clamp(c0))+'px';
+  back.style.zIndex=z;
+  place(back,noteX,NOTE_TOP-8);
+
+  $('scrim').style.opacity=S.dim*p;
+  $('scrub').value=p;
+  $('scrubOut').textContent=Math.round(p*100)+'%';
+  $('cursor')?.setAttribute('x1',p*W);
+  $('cursor')?.setAttribute('x2',p*W);
+}
+
+/* Moving on its own */
+let frameId=0,speed=1,looping=false,loopTimer=0,target=0;
+function glide(to){
+  cancelAnimationFrame(frameId);
+  clearTimeout(loopTimer);
+  target=to;
+  const from=progress,full=to>from?S.openMs:S.closeMs;
+  const ms=Math.max(100,full*Math.abs(to-from))/speed;
+  const t0=performance.now();
+  const step=now=>{
+    const x=clamp((now-t0)/ms);
+    progress=lerp(from,to,1-Math.pow(1-x,S.ease));
+    render();
+    if(x<1)frameId=requestAnimationFrame(step);
+    else if(looping)loopTimer=setTimeout(()=>glide(to?0:1),700/Math.max(speed,.5));
+  };
+  frameId=requestAnimationFrame(step);
+}
+const stop=()=>{cancelAnimationFrame(frameId);clearTimeout(loopTimer);looping=false;$('loop').classList.remove('on')};
+
+/* The finger */
+let drag=null,scale=1;
+$('stage').addEventListener('pointerdown',e=>{
+  const box=$('stage').getBoundingClientRect();
+  const x=(e.clientX-box.left)/scale;
+  const closed=progress<.05;
+  if(closed&&x<W-48)return;
+  stop();
+  $('stage').setPointerCapture(e.pointerId);
+  drag={x0:e.clientX,from:progress,last:e.clientX,time:e.timeStamp,v:0,x,moved:false};
+});
+$('stage').addEventListener('pointermove',e=>{
+  if(!drag)return;
+  const dx=(drag.x0-e.clientX)/scale;
+  if(Math.abs(dx)>6)drag.moved=true;
+  if(e.timeStamp>drag.time)drag.v=(drag.last-e.clientX)/scale/(e.timeStamp-drag.time);
+  drag.last=e.clientX;drag.time=e.timeStamp;
+  progress=clamp(drag.from+dx/S.travel);
+  render();
+});
+const lift=e=>{
+  if(!drag)return;
+  const d=drag;drag=null;
+  const dx=(d.x0-e.clientX)/scale;
+  if(!d.moved){glide(d.x<W-MENU&&d.from>.5?0:d.from<.05?1:Math.round(d.from));return}
+  const flick=.4;
+  if(d.from<.5)glide(d.v>flick||d.v>-flick&&dx>110?1:0);
+  else glide(dx<-40||d.v<-flick?0:1);
+};
+$('stage').addEventListener('pointerup',lift);
+$('stage').addEventListener('pointercancel',lift);
+
+$('toggle').onclick=()=>{stop();glide(target&&progress>.5?0:1)};
+$('loop').onclick=()=>{
+  if(looping){stop();return}
+  looping=true;$('loop').classList.add('on');glide(progress>.5?0:1);
+};
+document.querySelectorAll('.speed').forEach(b=>b.onclick=()=>{
+  speed=+b.dataset.s;
+  document.querySelectorAll('.speed').forEach(o=>o.classList.toggle('on',o==b));
+});
+$('scrub').oninput=e=>{stop();progress=+e.target.value;target=progress>.5?1:0;render()};
+addEventListener('keydown',e=>{if(e.code=='Space'){e.preventDefault();$('toggle').click()}});
+$('copy').onclick=()=>{
+  const text=JSON.stringify(S);
+  const out=$('out');
+  out.style.display='block';out.value=text;out.select();
+  navigator.clipboard?.writeText(text).then(()=>flash('Copied. Paste it to Claude'),()=>flash('Select the text below and copy it'))
+    ??flash('Select the text below and copy it');
+};
+function flash(t){$('copy').textContent=t;setTimeout(()=>$('copy').textContent='Copy my settings',2500)}
+
+/* Controls */
+const SECTIONS=[
+  ['Menu (settings list)','menu',null],
+  ['Notification column','notes',[
+    ['stack','Before it opens',{tuck:'Stacked under the menu',own:'Off screen, on its own',ride:'Fixed beside menu (today)'}],
+    ['order','Layer',{behind:'Behind the menu',front:'In front of the menu'}],
+    ['peek','Peek past menu',0,120,1,'dp'],
+    ['shade','Darker while tucked',0,.8,.05,'',true],
+    ['backing','Backing panel',0,1,.05,''],
+  ]],
+  ['Notification cards','cards',[
+    ['pile','Piled up',0,1,.05,''],
+    ['pileScale','Shrink in pile',0,.1,.005,'',true],
+    ['pileFade','Fade in pile',0,.33,.01,''],
+    ['stagger','Delay per card',0,.2,.01,''],
+    ['slide','Sideways lag',0,160,2,'dp'],
+    ['tuck','Pile height offset',0,200,2,'dp'],
+  ]],
+  ['Icon rail','rail',[['railTuck','Starts tucked in by',0,56,1,'dp']]],
+  ['Overall',null,[
+    ['travel','Finger distance',200,807,1,'dp'],
+    ['openMs','Open time',100,900,10,'ms'],
+    ['closeMs','Close time',100,900,10,'ms'],
+    ['ease','Settle strength',1,6,.1,''],
+    ['dim','Dim behind',0,.8,.05,''],
+  ]],
+];
+const syncers=[];
+function control(label,get,set,spec){
+  const l=document.createElement('label');
+  const name=document.createElement('span');
+  name.textContent=label;
+  l.append(name);
+  if(spec.options){
+    const s=document.createElement('select');
+    for(const k in spec.options)s.add(new Option(spec.options[k],k));
+    s.onchange=()=>{set(s.value);changed()};
+    l.append(s);
+    syncers.push(()=>s.value=get());
+  }else{
+    const i=document.createElement('input'),o=document.createElement('output');
+    i.type='range';i.min=spec.min;i.max=spec.max;i.step=spec.step;
+    const show=()=>o.textContent=spec.unit=='%'?Math.round(get()*100)+'%':+(+get()).toFixed(3)+(spec.unit?' '+spec.unit:'');
+    i.oninput=()=>{set(+i.value);show();changed()};
+    l.append(i,o);
+    syncers.push(()=>{i.value=get();show()});
+  }
+  if(spec.heavy)name.className='heavy';
+  return l;
+}
+const aside=$('controls');
+const intro=document.createElement('p');
+intro.className='note';
+intro.innerHTML='Each part starts and finishes at its own point of the pull. “Starts at 20%, done at 60%” means it moves only during that stretch. <span style="color:#ffb454">●</span> marks effects that cost more to draw on the device.';
+aside.append(intro);
+for(const [title,key,extra] of SECTIONS){
+  const h=document.createElement('h2');
+  h.textContent=title;
+  aside.append(h);
+  if(key){
+    aside.append(
+      control('Starts at',()=>S[key].start,v=>S[key].start=v,{min:0,max:.9,step:.01,unit:'%'}),
+      control('Done at',()=>S[key].end,v=>S[key].end=v,{min:.1,max:1,step:.01,unit:'%'}),
+      control('Curve',()=>S[key].curve,v=>S[key].curve=v,{options:CURVES}),
+      control('Curve strength',()=>S[key].power,v=>S[key].power=v,{min:1,max:5,step:.1}),
+    );
+  }
+  for(const e of extra||[]){
+    const [k,label,a,max,step,unit,heavy]=e;
+    const spec=typeof a=='object'?{options:a}:{min:a,max,step,unit,heavy};
+    aside.append(control(label,()=>S[k],v=>S[k]=v,spec));
+  }
+}
+
+const LINES=[['menu','Menu','#66c0f4'],['notes','Notification column','#ffb454'],['cards','Cards','#7ee08a'],['rail','Icon rail','#e57bd0']];
+$('keys').innerHTML=LINES.map(l=>`<span><i style="background:${l[2]}"></i>${l[1]}</span>`).join('')+'<span>Across: how far you have pulled. Up: how far that part has moved.</span>';
+function graph(){
+  const y=v=>128-v*104;
+  let svg=`<line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="#23303f"/><line x1="0" x2="${W}" y1="${y(1)}" y2="${y(1)}" stroke="#23303f"/>`;
+  for(const [key,,color] of LINES){
+    let pts='';
+    for(let i=0;i<=120;i++){const p=i/120;pts+=`${p*W},${y(at(p,S[key]))} `}
+    svg+=`<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  }
+  $('graph').innerHTML=svg+`<line id="cursor" y1="0" y2="150" stroke="#e8eef3" opacity=".5" vector-effect="non-scaling-stroke"/>`;
+}
+
+function changed(){
+  graph();render();
+  document.querySelectorAll('#presets button').forEach(b=>b.classList.toggle('on',JSON.stringify(PRESETS[b.textContent])==JSON.stringify(S)));
+  try{localStorage.setItem('mist-qa-motion',JSON.stringify(S))}catch(e){}
+}
+const sync=()=>{syncers.forEach(f=>f());changed()};
+for(const name in PRESETS){
+  const b=document.createElement('button');
+  b.textContent=name;
+  b.onclick=()=>{S=structuredClone(PRESETS[name]);sync();progress=0;glide(1)};
+  $('presets').append(b);
+}
+
+function fit(){
+  const w=Math.min($('frame').clientWidth,(innerHeight*.64)*W/H);
+  scale=w/W;
+  $('stage').style.transform=`scale(${scale})`;
+  $('frame').style.height=H*scale+'px';
+}
+addEventListener('resize',fit);
+fit();sync();glide(1);
+</script>
