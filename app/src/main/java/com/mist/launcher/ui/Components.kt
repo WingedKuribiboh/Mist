@@ -296,12 +296,19 @@ internal fun dominantColor(source: Bitmap): Color {
     }
     if (total == 0.0) return Palette.accentDeep
     android.graphics.Color.colorToHSV(android.graphics.Color.rgb((r / total).toInt(), (g / total).toInt(), (b / total).toInt()), hsv)
-    hsv[1] = hsv[1].coerceAtLeast(0.55f)
+    // Black and white art has no hue to strengthen; forcing one would turn it red.
+    if (hsv[1] > 0.08f) hsv[1] = hsv[1].coerceAtLeast(0.55f)
     hsv[2] = hsv[2].coerceAtLeast(0.9f)
     return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
-/** The most common colour in a picture (grouped into coarse bins), lifted just enough to show as a highlight. */
+/** A colour whose brightest channel is below this makes too dim a glow. */
+private const val TOO_DARK = 0.45f
+
+/**
+ * The most common colour in a picture (grouped into coarse bins), lifted just enough to show as a highlight.
+ * A picture that is mostly dark gets its most vivid colour instead.
+ */
 internal fun commonColor(source: Bitmap): Color {
     val small = Bitmap.createScaledBitmap(source, 24, 24, true)
     val counts = HashMap<Int, IntArray>()
@@ -315,6 +322,7 @@ internal fun commonColor(source: Bitmap): Color {
     val top = counts.values.maxByOrNull { it[0] } ?: return Palette.accentDeep
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(android.graphics.Color.rgb(top[1] / top[0], top[2] / top[0], top[3] / top[0]), hsv)
+    if (hsv[2] < TOO_DARK) return dominantColor(source)
     hsv[2] = hsv[2].coerceAtLeast(0.6f)
     return Color(android.graphics.Color.HSVToColor(hsv))
 }
