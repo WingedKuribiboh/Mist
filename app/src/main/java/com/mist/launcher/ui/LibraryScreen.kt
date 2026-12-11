@@ -214,7 +214,9 @@ fun LibraryScreen(vm: MainViewModel) {
                         if (from >= columns) from - columns else return@onPreviewKeyEvent false
                     }
                     scope.launch {
-                        if (grid.layoutInfo.visibleItemsInfo.none { it.key == items[to].id }) grid.scrollToItem(to)
+                        val before = vm.focusedKey
+                        if (!grid.glidesTo { grid.layoutInfo.visibleItemsInfo.any { it.key == items[to].id } }) grid.scrollToItem(to)
+                        if (vm.focusedKey != before) return@launch
                         vm.focusedKey = items[to].id
                         vm.requestFocus()
                     }

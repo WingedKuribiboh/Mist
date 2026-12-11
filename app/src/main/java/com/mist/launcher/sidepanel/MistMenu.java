@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -51,7 +52,8 @@ final class MistMenu {
 
     private void add() {
         ThemeProvider.apply(context);
-        root = new FrameLayout(context) {
+        root = new SwipeAway(context, swipeAway(),
+                ViewConfiguration.get(context).getScaledTouchSlop(), false) {
             @Override
             public boolean dispatchKeyEvent(KeyEvent ev) {
                 if (sheet.handleKey(ev)) return true;
@@ -73,8 +75,38 @@ final class MistMenu {
         lp.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         lp.setTitle("MistMenu");
-        drawer = new Drawer(wm, root, lp, dp(MenuView.WIDTH_DP), true);
+        lp.width = wm.getMaximumWindowMetrics().getBounds().width();
+        lp.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+        int width = dp(MenuView.WIDTH_DP);
+        drawer = new Drawer(wm, dp(PanelMotion.TRAVEL_DP),
+                PanelMotion.OPEN_MS, PanelMotion.CLOSE_MS);
+        drawer.add(root, lp, (shown, at) -> {
+            at.x = -Math.round(width * (1 - PanelMotion.ease(shown)));
+            at.dimAmount = PanelMotion.dim(shown);
+        });
         Cues.play(Cues.Cue.OPEN);
+    }
+
+    /** Swiping the open menu to the left takes it back out the way it came. */
+    private SwipeAway.Listener swipeAway() {
+        return new SwipeAway.Listener() {
+            private float pulled;
+
+            @Override
+            public void start() {
+                pulled = drawer.pulled();
+            }
+
+            @Override
+            public void move(float distance) {
+                if (root != null) drawer.drag(pulled - distance);
+            }
+
+            @Override
+            public void end(boolean away) {
+                release(!away);
+            }
+        };
     }
 
     private void close() {

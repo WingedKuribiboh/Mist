@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<alpha xmlns:android="http://schemas.android.com/apk/res/android"
-    android:fromAlpha="0.0" android:toAlpha="1.0" android:duration="400"
-    android:interpolator="@android:interpolator/decelerate_cubic"/>
+<!-- The app arrives still moving: it settles back from slightly too close as it fades in. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android">
+    <alpha android:fromAlpha="0.0" android:toAlpha="1.0" android:duration="380"
+        android:interpolator="@android:interpolator/decelerate_cubic"/>
+    <scale android:fromXScale="1.14" android:toXScale="1.0" android:fromYScale="1.14" android:toYScale="1.0"
+        android:pivotX="50%" android:pivotY="50%" android:duration="380"
+        android:interpolator="@android:interpolator/decelerate_cubic"/>
+</set>

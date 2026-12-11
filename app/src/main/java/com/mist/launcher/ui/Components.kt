@@ -3,6 +3,7 @@ package com.mist.launcher.ui
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.gestures.animateScrollBy
+import kotlinx.coroutines.flow.first
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -163,7 +164,7 @@ fun Focusable(
             .border(2.dp, if (focused) highlight else Color.Transparent, shape)
             // clickable alone is not focusable until the first d-pad press; the controller needs focus from the start.
             .focusProperties { canFocus = true }
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = { Sounds.play(Sounds.Cue.SELECT); com.mist.launcher.LaunchOrigin.mark(hostView, bounds); onClick() }),
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = { Sounds.play(Sounds.Cue.SELECT); com.mist.launcher.LaunchOrigin.mark(hostView, bounds, lit.toArgb()); onClick() }),
     ) { content(focused) }
 }
 
@@ -384,6 +385,21 @@ fun Modifier.edgeFade(top: Dp, bottom: Dp): Modifier = this
         )
     }
 
+/**
+ * For d-pad moves to something not drawn yet: if the list is still gliding, waits for the glide to bring it in
+ * rather than jumping there. False if it is still not drawn, when the caller has to scroll to it.
+ */
+suspend fun androidx.compose.foundation.gestures.ScrollableState.glidesTo(drawn: () -> Boolean): Boolean {
+    // A press right behind another can arrive before that one's glide has started.
+    repeat(2) { if (!drawn() && !isScrollInProgress) androidx.compose.runtime.withFrameNanos {} }
+    if (!drawn() && isScrollInProgress) {
+        kotlinx.coroutines.withTimeoutOrNull(350) {
+            androidx.compose.runtime.snapshotFlow { drawn() || !isScrollInProgress }.first { it }
+        }
+    }
+    return drawn()
+}
+
 /** Same idea for a vertical list: keeps room below the focused row so its glow is not cut off. */
 suspend fun androidx.compose.foundation.lazy.LazyListState.revealBelow(index: Int, room: Float) {
     kotlinx.coroutines.delay(60)
@@ -446,13 +462,14 @@ fun Modifier.revealRoom(horizontal: androidx.compose.ui.unit.Dp = 0.dp, vertical
 }
 
 /**
- * How lists scroll to keep the focused item on screen: a short ease-out with no spring, so it glides to rest
- * instead of overshooting and settling back (the default spring feels like a rubber band).
+ * How lists scroll to keep the focused item on screen: a spring damped so that it never overshoots. It has to be a
+ * spring: Compose moves this one frame by frame, carrying the speed over, so it eases in, glides on through quick
+ * presses and comes to rest. A timed curve there starts at full speed and then crawls.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 val MistScrollSpec = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> =
-        androidx.compose.animation.core.tween(190, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+        androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 220f, visibilityThreshold = 0.5f)
 
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val trailing = offset + size
