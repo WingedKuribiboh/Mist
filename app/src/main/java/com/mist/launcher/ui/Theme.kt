@@ -16,10 +16,10 @@ object Palette {
     val bgTop: Color get() = Color(if (oled) 0xFF000000 else 0xFF1B2838)
     val panel: Color get() = Color(if (oled) 0xFF000000 else 0xFF171D25)
     val card: Color get() = Color(if (oled) 0xFF101317 else 0xFF23303F)
-    var glow by mutableStateOf(com.mist.launcher.data.GlowColor.BLUE)
+    var accentColor by mutableStateOf(com.mist.launcher.data.AccentColor.BLUE)
 
-    val accent: Color get() = Color(glow.light)
-    val accentDeep: Color get() = Color(glow.deep)
+    val accent: Color get() = Color(accentColor.light)
+    val accentDeep: Color get() = Color(accentColor.deep)
     val text = Color(0xFFE8EEF3)
     val dim = Color(0xFF8F98A0)
 }

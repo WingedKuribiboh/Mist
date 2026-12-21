@@ -21,6 +21,8 @@ final class LedSync {
     private static final String COLORS = "joystick_led_light_picker_color";
     /** The colors from before Mist took them over, to put back. */
     private static final String BEFORE = "mist_led_colors_before";
+    /** What was last written, so a poll that finds nothing new skips the write entirely. */
+    private static String lastWritten;
 
     static void start(Context context) {
         ContentResolver resolver = context.getContentResolver();
@@ -37,7 +39,7 @@ final class LedSync {
         ContentObserver theme = new ContentObserver(new Handler(Looper.getMainLooper())) {
             @Override
             public void onChange(boolean self) {
-                color(resolver);
+                color(context);
             }
         };
         try {
@@ -45,16 +47,42 @@ final class LedSync {
             // Sent as the selection moves, apart from theme changes so nothing else reloads.
             resolver.registerContentObserver(
                     Uri.withAppendedPath(ThemeProvider.URI, "led"), false, theme);
-            color(resolver);
+            color(context);
         } catch (Throwable t) {
             XposedBridge.log(t);
+        }
+
+        // The foreground app is asked about on its own schedule too, since nothing else tells this
+        // class when it changes (unlike a theme choice, which always notifies). Quick, so switching
+        // games is felt almost at once; color() skips the actual write when nothing has changed, so
+        // the extra polling costs little.
+        Handler poll = new Handler(Looper.getMainLooper());
+        Runnable[] loop = new Runnable[1];
+        loop[0] = () -> {
+            color(context);
+            poll.postDelayed(loop[0], 300);
+        };
+        poll.postDelayed(loop[0], 300);
+    }
+
+    /** The package actually on screen, so the sticks can wear that game's own colour while it runs. */
+    private static String foregroundPackage(Context context) {
+        try {
+            java.util.List<android.app.ActivityManager.RunningTaskInfo> tasks =
+                    context.getSystemService(android.app.ActivityManager.class).getRunningTasks(1);
+            if (tasks.isEmpty() || tasks.get(0).topActivity == null) return null;
+            return tasks.get(0).topActivity.getPackageName();
+        } catch (Exception e) {
+            return null;
         }
     }
 
     /** While asked to, the sticks wear whatever is glowing; turning it off restores their own colors. */
-    private static void color(ContentResolver resolver) {
+    private static void color(Context context) {
+        ContentResolver resolver = context.getContentResolver();
         try {
-            Bundle theme = resolver.call(ThemeProvider.URI, "theme", null, null);
+            String front = foregroundPackage(context);
+            Bundle theme = resolver.call(ThemeProvider.URI, "theme", front, null);
             if (theme == null) return;
             String before = Settings.System.getString(resolver, BEFORE);
             if (theme.getBoolean("ledGlow")) {
@@ -63,10 +91,15 @@ final class LedSync {
                             Settings.System.getString(resolver, COLORS));
                 }
                 String hex = String.format("#ff%06x", theme.getInt("ledColor") & 0xFFFFFF);
-                Settings.System.putString(resolver, COLORS, hex + "," + hex);
+                String both = hex + "," + hex;
+                if (!both.equals(lastWritten)) {
+                    Settings.System.putString(resolver, COLORS, both);
+                    lastWritten = both;
+                }
             } else if (before != null && !before.isEmpty()) {
                 Settings.System.putString(resolver, COLORS, before);
                 Settings.System.putString(resolver, BEFORE, "");
+                lastWritten = before;
             }
         } catch (Throwable t) {
             XposedBridge.log(t);

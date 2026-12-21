@@ -6,6 +6,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -13,6 +14,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -71,7 +73,7 @@ public final class MenuView extends LinearLayout {
 
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(VERTICAL);
-        column.setGravity(Gravity.CENTER_VERTICAL);
+        column.setGravity(Gravity.BOTTOM);
         column.setPadding(dp(12), dp(4), dp(12), dp(4));
         // Room for the selected row's glow.
         column.setClipChildren(false);
@@ -103,7 +105,21 @@ public final class MenuView extends LinearLayout {
         scroller.setFillViewport(true);
         scroller.setClipChildren(false);
         scroller.addView(column);
-        addView(scroller, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        // The rows stay weighted to the bottom exactly as they always were; what was last played,
+        // when there is room to show it, is drawn into that same space rather than taking room away
+        // from them.
+        FrameLayout stage = new FrameLayout(context);
+        stage.addView(scroller, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // The left-edge swipe opens this same way whether Mist is the one in front or not, so
+        // current alone (null only tells us the menu was not opened from inside the launcher's own
+        // screens) is not enough; the task actually on screen is asked directly too, and matched
+        // against what was actually handed the game, so switching to something else Mist never
+        // launched (or already running from before, picked back up from Android's own recents)
+        // leaves the space blank instead of showing whatever last played through Mist.
+        if (current == null) addPlaying(stage, rows.get(0));
+        addView(stage, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         TextView hints = new TextView(context);
         hints.setText(swapAB ? "B Select    A Close" : "A Select    B Close");
@@ -121,6 +137,80 @@ public final class MenuView extends LinearLayout {
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * What the launcher last opened: the same logo Home shows over its hero art when there is one, bare
+     * (not cropped into a tile or boxed in a capsule), or just the title when there is not. [column]'s
+     * rows stay weighted to the bottom of [stage] exactly as if this were never added; whatever empty
+     * room that leaves above them, above [firstRow], is where this is drawn instead, filling 70% of it
+     * and centred within it, once that room is actually known (after the first layout pass).
+     */
+    private void addPlaying(FrameLayout stage, View firstRow) {
+        Context context = stage.getContext();
+        String front = foregroundPackage(context);
+        if (front == null || front.equals("com.mist.launcher")) return;
+        // The provider itself does the matching, against whatever was last launched through Mist's
+        // own Play and, failing that, against its index of library entries that are each the only
+        // thing their package could mean, so a game picked back up some other way (Android's own
+        // recents, say) is still found; anything else (including two or more sharing a package,
+        // such as several ROMs in one emulator) comes back null and the space is left blank.
+        ThemeProvider.Playing playing = ThemeProvider.playing(context, front);
+        if (playing == null) return;
+        View content;
+        if (playing.art != null) {
+            ImageView logo = new ImageView(context);
+            logo.setImageBitmap(playing.art);
+            logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            content = logo;
+        } else {
+            TextView title = new TextView(context);
+            title.setText(playing.title);
+            title.setTextSize(17);
+            title.setTextColor(Style.TEXT);
+            title.setGravity(Gravity.CENTER);
+            title.setMaxLines(2);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            content = title;
+        }
+        content.setAlpha(0f);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0);
+        stage.addView(content, lp);
+        firstRow.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                    int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                firstRow.removeOnLayoutChangeListener(this);
+                // A size set here, from inside this same layout pass, never actually takes: Android
+                // drops a requestLayout() that arrives while one is already under way. Off to the
+                // next frame instead, where it is a layout pass of its own.
+                content.post(() -> {
+                    int empty = Math.max(0, top);
+                    FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) content.getLayoutParams();
+                    p.height = empty;
+                    if (content instanceof ImageView) {
+                        int inset = Math.round(empty * 0.15f);
+                        content.setPadding(dp(16), inset, dp(16), inset);
+                    } else {
+                        content.setPadding(dp(16), 0, dp(16), 0);
+                    }
+                    content.setLayoutParams(p);
+                    content.setAlpha(1f);
+                });
+            }
+        });
+    }
+
+    /** The package actually on screen, regardless of which way this menu was opened; null if that fails. */
+    private String foregroundPackage(Context context) {
+        try {
+            java.util.List<android.app.ActivityManager.RunningTaskInfo> tasks =
+                    context.getSystemService(android.app.ActivityManager.class).getRunningTasks(1);
+            if (tasks.isEmpty() || tasks.get(0).topActivity == null) return null;
+            return tasks.get(0).topActivity.getPackageName();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** A finger that travels is swiping, not tapping; a swipe to the left puts the menu away. */

@@ -50,7 +50,8 @@ import androidx.compose.ui.unit.sp
 import com.mist.launcher.MainViewModel
 import com.mist.launcher.data.SteamGridDb
 
-data class Entry(val label: String, val value: String = "", val action: () -> Unit)
+/** [header] rows are a plain label, not a choice: the d-pad and initial focus both skip over them. */
+data class Entry(val label: String, val value: String = "", val header: Boolean = false, val action: () -> Unit = {})
 
 /** Menus and prompts drawn inside the main window, so controller input keeps working. */
 sealed class Overlay {
@@ -131,7 +132,11 @@ private fun Title(text: String) = MenuHeader(text, Modifier.padding(start = 4.dp
 @Composable
 private fun MenuBody(menu: Overlay.Menu) {
     val entries = menu.entries()
-    val target = menu.index.coerceIn(0, (entries.size - 1).coerceAtLeast(0))
+    // menu.index only ever lands on a real choice (set from onFocus below), but the menu itself
+    // can still open with it at the default 0, which a leading header would sit on instead.
+    val choices = entries.indices.filter { !entries[it].header }
+    val target = (if (menu.index in entries.indices && !entries[menu.index].header) menu.index else choices.firstOrNull())
+        ?: 0
     val list = rememberLazyListState((target - 3).coerceAtLeast(0))
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -142,6 +147,14 @@ private fun MenuBody(menu: Overlay.Menu) {
     Title(menu.title())
     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)) {
         itemsIndexed(entries) { i, entry ->
+            if (entry.header) {
+                SectionLabel(
+                    entry.label,
+                    Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = if (i == 0) 0.dp else 10.dp, bottom = 2.dp),
+                    size = 11.sp,
+                )
+                return@itemsIndexed
+            }
             Focusable(
                 onClick = {
                     menu.index = i

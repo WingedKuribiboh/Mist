@@ -73,7 +73,7 @@ private fun rememberGlowPulse(active: Boolean): State<Float> =
 
 /** Tells the system module which color is glowing, so the joystick lights can wear it too. */
 object Lights {
-    /** The "Joystick lights match glow" setting. */
+    /** The "Joystick lights match accent" setting. */
     var enabled by mutableStateOf(false)
     private var last = 0
 
@@ -102,12 +102,15 @@ fun Focusable(
     focusedColor: Color = color,
     radius: Dp = Dimens.card,
     accent: Color? = null,
+    /** Shows the focus ring and glow even without real focus, for the one tab or pill that is active. */
+    glow: Boolean = false,
     content: @Composable BoxScope.(Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val showGlow = focused || glow
     // A game's own colour, when it has one, replaces the usual blue for the highlight and glow.
     val highlight by androidx.compose.animation.animateColorAsState(accent?.let { androidx.compose.ui.graphics.lerp(it, Color.White, 0.2f) } ?: Palette.accent, label = "highlight")
-    val pulse = rememberGlowPulse(focused)
+    val pulse = rememberGlowPulse(showGlow)
     val glowColor by androidx.compose.animation.animateColorAsState(accent ?: Palette.accentDeep, label = "glow")
     val scale by animateFloatAsState(if (focused) grow else 1f, label = "focus")
     // The sticks take the selected item's color: a cover's own, otherwise the interface's.
@@ -132,7 +135,7 @@ fun Focusable(
                 bounds = android.graphics.Rect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
             }
             // Drawn above its neighbours, or the next tile paints over the glow.
-            .zIndex(if (focused) 1f else 0f)
+            .zIndex(if (showGlow) 1f else 0f)
             .scale(scale)
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .onFocusChanged {
@@ -142,9 +145,9 @@ fun Focusable(
                     onFocus(it.isFocused)
                 }
             }
-            // A blue glow around whatever has focus.
+            // A blue glow around whatever has focus, or whichever one is active even without it.
             .then(
-                if (focused) Modifier.drawBehind {
+                if (showGlow) Modifier.drawBehind {
                     val r = radius.toPx()
                     // A slow pulse: the glow swells and brightens a little, then eases back.
                     val beat = pulse.value
@@ -161,7 +164,7 @@ fun Focusable(
             )
             .clip(shape)
             .background(if (focused) focusedColor else color)
-            .border(2.dp, if (focused) highlight else Color.Transparent, shape)
+            .border(2.dp, if (showGlow) highlight else Color.Transparent, shape)
             // clickable alone is not focusable until the first d-pad press; the controller needs focus from the start.
             .focusProperties { canFocus = true }
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = { Sounds.play(Sounds.Cue.SELECT); com.mist.launcher.LaunchOrigin.mark(hostView, bounds, lit.toArgb()); onClick() }),
@@ -186,6 +189,7 @@ fun ScreenFocusable(
     focusedColor: Color = color,
     radius: Dp = Dimens.card,
     accent: Color? = null,
+    glow: Boolean = false,
     content: @Composable BoxScope.(Boolean) -> Unit,
 ) {
     val requester = remember { FocusRequester() }
@@ -223,6 +227,7 @@ fun ScreenFocusable(
         focusedColor = focusedColor,
         radius = radius,
         accent = accent,
+        glow = glow,
         content = content,
     )
 }

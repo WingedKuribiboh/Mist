@@ -3,3 +3,8 @@ build/
 app/build/
 local.properties
 *.apk
+!module/files/system/product/overlay/MistRecentsOverlay.apk
+!module/files/system/product/overlay/RoundedCornersOverlay.apk
+!module/files/system/product/overlay/RoundedCornersSystemUI.apk
+!app/src/main/assets/devtools/ledcal.apk
+!app/src/main/assets/devtools/keyboard.apk

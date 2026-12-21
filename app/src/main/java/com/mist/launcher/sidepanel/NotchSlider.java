@@ -20,6 +20,8 @@ final class NotchSlider extends View {
     private int dragging = -1;
     /** A plain bar: no notches, and only the chosen value is written. It still moves in steps. */
     boolean plain;
+    /** Room at each end for the one label a plain bar draws, so it is never cut off; set in onDraw. */
+    private float edge;
 
     NotchSlider(Context context, IntConsumer onPick) {
         super(context);
@@ -37,8 +39,16 @@ final class NotchSlider extends View {
         return current;
     }
 
-    /** Notches are centred in equal columns, so the end labels are never clipped. */
+    /**
+     * Notches are centred in equal columns, so the end labels are never clipped. A plain bar has
+     * only one label on screen at a time, so instead it spaces notches across the view with
+     * {@link #edge} held clear at each end, which is enough room for that one label.
+     */
     private float x(int index) {
+        if (plain) {
+            if (names.size() <= 1) return getWidth() / 2f;
+            return edge + (getWidth() - 2 * edge) * index / (float) (names.size() - 1);
+        }
         return getWidth() * (index + 0.5f) / names.size();
     }
 
@@ -46,6 +56,20 @@ final class NotchSlider extends View {
     protected void onDraw(Canvas canvas) {
         if (names.isEmpty()) return;
         int shown = dragging >= 0 ? Math.min(dragging, names.size() - 1) : current;
+        paint.setTextAlign(Paint.Align.CENTER);
+        // One size for every name: the longest, such as "High Performance", sets it. A plain bar
+        // only ever draws one of them, so it starts from a bigger size before that shrinking.
+        paint.setTextSize((plain ? 15 : 10) * density);
+        float widest = 0;
+        for (String name : names) widest = Math.max(widest, paint.measureText(name));
+        if (!plain) {
+            float room = (float) getWidth() / names.size() - 4 * density;
+            if (widest > room) {
+                paint.setTextSize(10 * density * room / widest);
+                widest *= room / widest;
+            }
+        }
+        edge = widest / 2f + 2 * density;
         float y = 10 * density;
         paint.setStrokeWidth(4 * density);
         paint.setStrokeCap(Paint.Cap.ROUND);
@@ -55,13 +79,6 @@ final class NotchSlider extends View {
             paint.setColor(Style.ACCENT_DEEP);
             canvas.drawLine(x(0), y, x(shown), y, paint);
         }
-        paint.setTextAlign(Paint.Align.CENTER);
-        // One size for every name: the longest, such as "High Performance", sets it.
-        paint.setTextSize(10 * density);
-        float room = (float) getWidth() / names.size() - 4 * density;
-        float widest = 0;
-        for (String name : names) widest = Math.max(widest, paint.measureText(name));
-        if (widest > room) paint.setTextSize(10 * density * room / widest);
         for (int i = 0; i < names.size(); i++) {
             if (plain && i != shown) continue;
             if (!plain) {
@@ -87,12 +104,24 @@ final class NotchSlider extends View {
         } else {
             // Keep the list from scrolling and the panel from swiping shut mid-drag.
             getParent().requestDisallowInterceptTouchEvent(true);
-            int index = (int) (ev.getX() * names.size() / getWidth());
-            dragging = Math.max(0, Math.min(names.size() - 1, index));
+            int index;
+            if (plain && names.size() > 1) {
+                float span = getWidth() - 2 * edge;
+                float t = span <= 0 ? 0 : (ev.getX() - edge) / span;
+                index = Math.round(t * (names.size() - 1));
+            } else {
+                index = (int) (ev.getX() * names.size() / getWidth());
+            }
+            int clamped = Math.max(0, Math.min(names.size() - 1, index));
+            boolean moved = clamped != dragging;
+            dragging = clamped;
             if (action == MotionEvent.ACTION_UP) {
-                int picked = dragging;
                 dragging = -1;
-                onPick.accept(picked);
+                onPick.accept(clamped);
+            } else if (plain && moved) {
+                // A plain bar (brightness) is one continuous setting, so it follows the finger as it moves,
+                // not just once released; the stepped sliders (performance mode, fan) still wait for that.
+                onPick.accept(clamped);
             }
         }
         invalidate();

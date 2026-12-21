@@ -75,10 +75,12 @@ final class SidePanel {
     private boolean onNotes;
     private final Notifications notes;
     private final Brightness brightness;
+    private final Vibration vibration;
     private static final String BRIGHTNESS = "mist:brightness";
     private static final String SETTINGS = "mist:settings";
     private static final String APPS = "mist:apps";
     private static final String AUTO_LAYOUT = "mist:autolayout";
+    private static final String VIBRATION = "mist:vibration";
     private int ticks;
     private int pressed;
 
@@ -86,6 +88,7 @@ final class SidePanel {
         this.context = context;
         this.host = host;
         this.brightness = new Brightness(context);
+        this.vibration = new Vibration(context);
         this.notes = new Notifications(context, () -> close(false));
         this.wm = context.getSystemService(WindowManager.class);
     }
@@ -250,7 +253,9 @@ final class SidePanel {
         body.addView(header);
         scroller = new ScrollView(context);
         scroller.setVerticalScrollBarEnabled(false);
+        scroller.setFillViewport(true);
         list = column();
+        list.setGravity(Gravity.BOTTOM);
         list.setPadding(0, dp(4), 0, dp(4));
         // Lets the focus glow spill past a row, as it does around Mist's tiles.
         list.setClipChildren(false);
@@ -390,7 +395,10 @@ final class SidePanel {
                 "ledlights", "controllerStyle", "triggerInputMode");
         for (Tab tab : tabs) {
             // Beside the controller-style tile it drives.
-            if (tab.name.equals("Controller")) tab.rows.add(new Row(null, AUTO_LAYOUT));
+            if (tab.name.equals("Controller")) {
+                tab.rows.add(new Row(null, AUTO_LAYOUT));
+                tab.rows.add(new Row(null, VIBRATION));
+            }
         }
         addTab("Performance", "performancemode", bySpec,
                 "performancemode", "fan", "battery");
@@ -791,6 +799,7 @@ final class SidePanel {
 
             if (spec.equals("performancemode") || spec.equals("fan")) addSlider(texts);
             if (spec.equals(BRIGHTNESS)) addBrightness(texts);
+            if (spec.equals(VIBRATION)) addVibration(texts);
 
             if (slider != null) {
                 // The slider replaces the pop-up and its chevron.
@@ -846,6 +855,21 @@ final class SidePanel {
             texts.addView(slider, lp);
         }
 
+        private void addVibration(LinearLayout texts) {
+            slider = new NotchSlider(context, index -> safely(() -> {
+                select();
+                vibration.set(index);
+                vibration.buzz(index);
+                slider.set(vibration.names(), vibration.current());
+            }));
+            slider.plain = true;
+            slider.set(vibration.names(), vibration.current());
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+            lp.topMargin = dp(4);
+            texts.addView(slider, lp);
+        }
+
         /** Leaves the row as a pop-up opener if the firmware internals have changed. */
         private void addSlider(LinearLayout texts) {
             try {
@@ -871,6 +895,13 @@ final class SidePanel {
             if (spec.equals(BRIGHTNESS)) {
                 brightness.set(SidePanel.clamp(brightness.current() + delta, brightness.names().size()));
                 slider.set(brightness.names(), brightness.current());
+                return;
+            }
+            if (spec.equals(VIBRATION)) {
+                int step = SidePanel.clamp(vibration.current() + delta, vibration.names().size());
+                vibration.set(step);
+                vibration.buzz(step);
+                slider.set(vibration.names(), vibration.current());
                 return;
             }
             reload();
@@ -957,13 +988,16 @@ final class SidePanel {
             }
             if (tile == null) {
                 boolean light = spec.equals(BRIGHTNESS);
-                label.setText(light ? "Brightness" : spec.equals(APPS) ? "Switch apps" : "Android settings");
+                boolean rumble = spec.equals(VIBRATION);
+                label.setText(light ? "Brightness" : rumble ? "Vibration"
+                        : spec.equals(APPS) ? "Switch apps" : "Android settings");
                 value.setVisibility(View.GONE);
-                icon.setImageDrawable(light ? Brightness.icon(context)
+                icon.setImageDrawable(light ? Brightness.icon(context) : rumble ? Vibration.icon(context)
                         : context.getDrawable(spec.equals(APPS) ? android.R.drawable.ic_menu_sort_by_size
                         : android.R.drawable.ic_menu_preferences));
                 icon.setImageTintList(ColorStateList.valueOf(Style.TEXT));
                 if (light) slider.set(brightness.names(), brightness.current());
+                if (rumble) slider.set(vibration.names(), vibration.current());
                 return;
             }
             Object state = call(tile, "getState", new Class<?>[0]);

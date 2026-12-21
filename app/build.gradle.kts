@@ -31,6 +31,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    // The Magisk module's files ride inside the APK, so that Mist can install it by itself.
+    sourceSets["main"].assets.srcDir("../module/files")
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
 }
 
