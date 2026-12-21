@@ -9,6 +9,7 @@ import com.mist.launcher.Tab
 import com.mist.launcher.data.DefaultPlatforms
 import com.mist.launcher.data.Emulators
 import com.mist.launcher.data.LogoFont
+import com.mist.launcher.data.Platform
 import com.mist.launcher.data.RomScanner
 import com.mist.launcher.data.SortMode
 import com.mist.launcher.data.splitList
@@ -51,6 +52,16 @@ fun gameMenu(vm: MainViewModel, id: String) {
                     add(Entry("Emulator", meta.launch?.let { Emulators.describe(it, vm::appLabel) } ?: "Platform default") {
                         emulatorPicker(vm, "Emulator for this game", "Platform default") { s -> vm.editMeta(id) { copy(launch = s) } }
                     })
+                    add(Entry("Delete ROM file") {
+                        vm.confirm(
+                            "Permanently delete “${item.title}” from your ROMs folder? Files it references, " +
+                                "such as .bin or .img data for a .cue, .gdi or .m3u, are not removed. This cannot be undone.",
+                            "Delete",
+                        ) {
+                            vm.closeOverlays()
+                            vm.deleteRom(item)
+                        }
+                    })
                 }
                 add(Entry("Hide from Home", onOff(meta.hiddenFromHome)) { vm.editMeta(id) { copy(hiddenFromHome = !hiddenFromHome) } })
                 add(Entry("Hide everywhere", onOff(meta.hidden)) { vm.editMeta(id) { copy(hidden = !hidden) } })
@@ -85,8 +96,32 @@ private fun membershipMenu(vm: MainViewModel, id: String) = vm.menu("Collections
     } + Entry("Done") { vm.pop() }
 }
 
+/** Platforms grouped under a header for each maker, in the order [DefaultPlatforms] itself groups them. */
+private val platformFamilies = listOf(
+    "Nintendo" to setOf("nes", "snes", "gb", "gbc", "gba", "n64", "nds", "3ds", "gc", "wii", "switch", "wiiu", "virtualboy"),
+    "Sony" to setOf("psx", "ps2", "psp", "ps3", "ps4", "ps5", "vita"),
+    "Sega" to setOf("genesis", "sms", "gg", "saturn", "dc"),
+    "SNK" to setOf("neogeo", "ngp"),
+    "Microsoft" to setOf("xbox", "xbox360", "xboxone", "xboxseries"),
+    "Atari" to setOf("atari2600", "atari5200", "atari7800", "jaguar", "lynx"),
+    "Other systems" to setOf("pce", "3do", "amiga", "c64", "spectrum", "msx", "colecovision", "intellivision", "wonderswan", "scummvm", "arcade"),
+)
+
+private fun familyOf(id: String): String? = platformFamilies.firstOrNull { id in it.second }?.first
+
+/** A header before the first of each family, by whatever order the platforms are actually in. */
+private fun List<Platform>.withFamilyHeaders(entry: (Platform) -> Entry): List<Entry> {
+    var last: String? = null
+    return flatMap { p ->
+        val family = familyOf(p.id)
+        val header = if (family != null && family != last) listOf(Entry(family.uppercase(), header = true)) else emptyList()
+        last = family
+        header + entry(p)
+    }
+}
+
 private fun platformPicker(vm: MainViewModel, title: String, pick: (String) -> Unit) = vm.menu(title) {
-    vm.data.platforms.map { p -> Entry(p.name, p.short) { vm.pop(); pick(p.id) } }
+    vm.data.platforms.withFamilyHeaders { p -> Entry(p.name, p.short) { vm.pop(); pick(p.id) } }
 }
 
 private fun emulatorPicker(vm: MainViewModel, title: String, defaultLabel: String?, pick: (String?) -> Unit) = vm.menu(title) {
@@ -252,8 +287,9 @@ private fun collectionGames(vm: MainViewModel, id: String) = vm.menu("Games in c
 }
 
 fun platformsMenu(vm: MainViewModel) = vm.menu("Platforms") {
-    vm.data.platforms.map { p -> Entry(p.name, if (p.hidden) "Hidden" else p.short) { platformMenu(vm, p.id) } } +
+    vm.data.platforms.withFamilyHeaders { p -> Entry(p.name, if (p.hidden) "Hidden" else p.short) { platformMenu(vm, p.id) } } +
         Entry("+ New platform") { vm.prompt("Platform name") { if (it.isNotEmpty()) platformMenu(vm, vm.createPlatform(it)) } } +
+        Entry("Group by family") { vm.sortPlatformsByFamily() } +
         Entry("Restore deleted defaults") { vm.restoreDefaultPlatforms() } +
         Entry("Back") { vm.pop() }
 }

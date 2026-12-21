@@ -141,7 +141,12 @@ fun WordmarkText(
     short: Boolean = false,
     onDark: Boolean = false,
 ) {
-    val logo = if (short) null else rememberPlatformLogo(platform.id, onDark)
+    // Mist's own small logo set first; the much larger one built for the Store's own platform
+    // names next, for a platform that only has that. Both are always asked, so Compose always
+    // sees the same shape of calls here; only the plain Kotlin choice between them is conditional.
+    val byId = rememberPlatformLogo(platform.id, onDark)
+    val byName = rememberLogoByName(onDark, platform.name)
+    val logo = if (short) null else (byId ?: byName)
     if (logo != null) {
         val h = (size.value * 1.3f).dp
         Box(modifier, contentAlignment = Alignment.CenterStart) {

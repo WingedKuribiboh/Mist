@@ -144,4 +144,19 @@ object RomScanner {
         val volume = id.substringBefore(':')
         (if (volume == "primary") "Internal storage" else "SD card $volume") + "/" + id.substringAfter(':')
     }.getOrDefault(treeUri)
+
+    /**
+     * The real path behind a document uri from internal or SD storage, for root to act on when the
+     * Storage Access Framework itself refuses to (some providers accept a write grant but still
+     * refuse to delete through it). Null for a document uri this guess does not fit.
+     */
+    fun realPath(uri: Uri): String? {
+        if (uri.authority != "com.android.externalstorage.documents") return null
+        val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+        val volume = id.substringBefore(':', "")
+        val path = id.substringAfter(':', "")
+        if (volume.isEmpty() || path.isEmpty()) return null
+        val root = if (volume == "primary") "/storage/emulated/0" else "/storage/$volume"
+        return "$root/$path"
+    }
 }

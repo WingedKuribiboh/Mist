@@ -17,6 +17,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mist.launcher.data.*
 import com.mist.launcher.ui.Overlay
+import com.mist.launcher.ui.confirm
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,6 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import org.json.JSONObject
 
 /** The Android app that plays Steam games. */
 fun formatSpeed(bytesPerSecond: Long): String = when {
@@ -79,6 +81,66 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var data by mutableStateOf(store.load())
         private set
+
+    private val setupPrefs = app.getSharedPreferences("mist_setup", android.content.Context.MODE_PRIVATE)
+
+    /** The page of the guided setup on screen, or null when it is not running. */
+    var setupStep by mutableStateOf(firstSetupStep())
+        private set
+
+    /** Counts returns to Mist, so that setup can read again what was changed on Android's screens. */
+    var resumes by mutableIntStateOf(0)
+
+    /**
+     * A new install starts the setup and stays in it until finished, picking up where it was after a restart;
+     * one that already has games never sees it.
+     */
+    private fun firstSetupStep(): com.mist.launcher.ui.SetupStep? {
+        val fresh = data.romFolders.isEmpty() && data.meta.isEmpty() && data.settings.rommUrl.isEmpty()
+        val pending = setupPrefs.getBoolean("pending", fresh)
+        setupPrefs.edit().putBoolean("pending", pending).apply()
+        if (!pending) return null
+        val at = setupPrefs.getString("step", null)
+        return com.mist.launcher.ui.SetupStep.entries.firstOrNull { it.name == at } ?: com.mist.launcher.ui.SetupStep.WELCOME
+    }
+
+    fun startSetup() {
+        go(Section.HOME)
+        setupStep = com.mist.launcher.ui.SetupStep.WELCOME
+        focusedKey = null
+        requestFocus()
+    }
+
+    fun setupMove(by: Int) {
+        val step = setupStep ?: return
+        val to = com.mist.launcher.ui.SetupStep.entries.getOrNull(step.ordinal + by) ?: return
+        setupStep = to
+        setupPrefs.edit().putString("step", to.name).apply()
+        focusedKey = null
+        requestFocus()
+    }
+
+    /** The modules need a restart, which setup leaves until it is over. */
+    val restartNeeded get() = setupPrefs.getBoolean("restartAtEnd", false) || modules?.let { it.systemPending || it.needsRestart } == true
+
+    fun finishSetup() {
+        val restart = restartNeeded
+        setupPrefs.edit().putBoolean("pending", false).remove("step").remove("restartAtEnd").apply()
+        setupStep = null
+        go(Section.HOME)
+        refresh()
+        // Once Home has settled on its first game, so that it still has it when the prompt is dismissed.
+        if (restart) viewModelScope.launch {
+            delay(700)
+            com.mist.launcher.ui.confirmRestart(this@MainViewModel)
+        }
+    }
+
+    /** One of Android's own settings screens, without the launch animation games get. */
+    fun openSystem(intent: android.content.Intent) {
+        runCatching { context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { toast("This device has no screen for that.") }
+    }
     var apps by mutableStateOf(emptyList<InstalledApp>())
         private set
     private var usage by mutableStateOf(emptyMap<String, Long>())
@@ -157,6 +219,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             apps = list
             usage = used
             requestFocus()
+            rebuildPlayingIndex()
         }
     }
 
@@ -202,7 +265,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var sideMenu: com.mist.launcher.sidepanel.MenuView? = null
 
     fun openSidebar() {
-        if (overlays.isEmpty()) sidebarOpen = true
+        if (overlays.isEmpty() && setupStep == null) sidebarOpen = true
     }
 
     fun closeSidebar() {
@@ -273,6 +336,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun back() {
+        if (overlays.isEmpty() && setupStep != null) {
+            com.mist.launcher.ui.Sounds.play(com.mist.launcher.ui.Sounds.Cue.BACK)
+            if (steamWeb) {
+                steamWeb = false
+                requestFocus()
+            } else {
+                setupMove(-1)
+            }
+            return
+        }
         if (overlays.isNotEmpty() || sidebarOpen || discordWeb || section != Section.HOME) com.mist.launcher.ui.Sounds.play(com.mist.launcher.ui.Sounds.Cue.BACK)
         when {
             overlays.isNotEmpty() -> pop()
@@ -290,12 +363,212 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 
+    /** What root or the modules are busy with, shown in place of their status. */
+    var rootWork by mutableStateOf<String?>(null)
+        private set
+
+    /** The state of Mist's modules, once it has been read with root. */
+    var modules by mutableStateOf<com.mist.launcher.data.Modules.State?>(null)
+        private set
+
+    private suspend fun askForRoot(): Boolean {
+        rootWork = "Waiting for Magisk\u2026"
+        val ok = withContext(Dispatchers.IO) { com.mist.launcher.data.Root.setUp(context) }
+        rootWork = null
+        if (!ok) toast("Root was refused. Allow Mist in Magisk's Superuser tab, then try again.")
+        refresh()
+        return ok
+    }
+
     /** Asks Magisk for root and, if given, sets up Mist's own access. */
     fun useRoot() {
+        if (rootWork != null) return
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) { com.mist.launcher.data.Root.setUp(context) }
-            toast(if (ok) "Root allowed: Mist has set up its access." else "Root was refused. Allow Mist in Magisk's Superuser tab.")
-            refresh()
+            if (askForRoot()) {
+                toast("Root allowed: Mist has set up its access.")
+                readModules()
+            }
+        }
+    }
+
+    private suspend fun readModules() {
+        modules = withContext(Dispatchers.IO) { com.mist.launcher.data.Modules.state(context) }
+    }
+
+    /** Only once root has been allowed, so that looking never brings up Magisk's prompt. */
+    fun checkModules() {
+        if (!com.mist.launcher.data.Root.granted(context) || rootWork != null) return
+        viewModelScope.launch { readModules() }
+    }
+
+    /** Magisk itself, tracked the same way the Android store tracks any other app by its release page. */
+    val magiskEntry = Obtainium.Entry("com.topjohnwu.magisk", "Magisk", "https://github.com/topjohnwu/Magisk", JSONObject())
+
+    fun magiskInstalled() = context.packageManager.getLaunchIntentForPackage(magiskEntry.id) != null
+
+    fun checkMagisk() {
+        if (!magiskInstalled() && AndroidApps.latest[magiskEntry.id] == null) AndroidApps.check(magiskEntry)
+    }
+
+    /**
+     * Downloads Magisk's latest release and hands it to Android's own installer, which the user
+     * approves; Mist never has root yet at this point, so there is no silent path here.
+     */
+    fun installMagisk() {
+        val release = (AndroidApps.latest[magiskEntry.id] as? AndroidApps.Latest.Found)?.release
+        if (release == null) {
+            toast("Still looking for the latest Magisk release…")
+            AndroidApps.check(magiskEntry)
+            return
+        }
+        AndroidApps.download(
+            context, magiskEntry, release, release.best, say = ::toast,
+            mismatch = { found, goOn -> confirm("This file is $found, not Magisk. Install it anyway?", "Install") { closeOverlays(); goOn() } },
+        )
+    }
+
+    /** Installs the system module and turns on the LSPosed one, asking for root first if need be. */
+    fun setUpModules(reinstall: Boolean = false) {
+        if (rootWork != null) return
+        viewModelScope.launch {
+            if (!askForRoot()) return@launch
+            rootWork = "Setting up\u2026"
+            val problems = mutableListOf<String>()
+            var changed = false
+            withContext(Dispatchers.IO) {
+                val modules = com.mist.launcher.data.Modules
+                val before = modules.state(context) ?: return@withContext
+                if (modules.systemSupported && (reinstall || !before.systemInstalled || before.systemDisabled)) {
+                    modules.installSystem(context)?.let { problems += it } ?: run { changed = true }
+                }
+                if (before.framework && (!before.enabled || !before.scoped)) {
+                    modules.enableHooks(context)?.let { problems += it } ?: run { changed = true }
+                }
+                if (!before.framework) problems += "The quick panel needs LSPosed (Vector). Install it in Magisk, then run this again."
+            }
+            readModules()
+            rootWork = null
+            when {
+                problems.isNotEmpty() -> toast(problems.joinToString("\n"))
+                !changed -> toast("The modules are already set up.")
+            }
+            if (changed) {
+                if (setupStep == null) {
+                    com.mist.launcher.ui.confirmRestart(this@MainViewModel)
+                } else {
+                    setupPrefs.edit().putBoolean("restartAtEnd", true).apply()
+                    toast("Done. Setup will offer a restart at the end.")
+                }
+            }
+        }
+    }
+
+    /** The controller can change its own button layout, as the Retroid's can. */
+    val hasLayoutSwitch get() = runCatching { android.provider.Settings.System.getInt(context.contentResolver, "temp_abxy_layout_mode", -1) }.getOrDefault(-1) >= 0
+
+    /** The quick panel's "Auto Nintendo layout", which lives in Android's settings so that SystemUI can read it. */
+    var autoLayout by mutableStateOf(readAutoLayout())
+        private set
+
+    private fun readAutoLayout() = runCatching { android.provider.Settings.System.getInt(context.contentResolver, "mist_auto_layout", 0) == 1 }.getOrDefault(false)
+
+    fun checkAutoLayout() {
+        autoLayout = readAutoLayout()
+    }
+
+    fun toggleAutoLayout() {
+        if (!com.mist.launcher.data.Root.available() && !com.mist.launcher.data.Root.tempRootAvailable()) return toast("Auto Nintendo layout needs root.")
+        if (rootWork != null) return
+        viewModelScope.launch {
+            if (!com.mist.launcher.data.Root.granted(context) && !askForRoot()) return@launch
+            val to = !autoLayout
+            val (code, _) = withContext(Dispatchers.IO) { com.mist.launcher.data.Root.shell("settings put system mist_auto_layout ${if (to) 1 else 0}") }
+            if (code == 0) autoLayout = to else toast("Android would not change that.")
+        }
+    }
+
+    fun restartDevice() {
+        flush()
+        viewModelScope.launch(Dispatchers.IO) { com.mist.launcher.data.Modules.restart() }
+    }
+
+    // ---- developer tools ----
+
+    private val ledcalId = "com.mist.ledcal"
+    private val keyboardId = "com.mist.keyboard"
+
+    fun ledcalInstalled() = context.packageManager.getLaunchIntentForPackage(ledcalId) != null
+    fun keyboardInstalled() = context.packageManager.getLaunchIntentForPackage(keyboardId) != null
+
+    /** Opens it if it is already on the device, else installs the copy bundled inside Mist first. */
+    private fun openOrInstall(installed: Boolean, id: String, name: String, version: String, asset: String) {
+        if (installed) {
+            openPackage(id)?.let(::toast)
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val apk = java.io.File(context.cacheDir, "$id.apk")
+            runCatching { context.assets.open(asset).use { it.copyTo(apk.outputStream()) } }
+                .onFailure { withContext(Dispatchers.Main) { toast("Could not read $name: ${it.message}") } }
+                .onSuccess {
+                    com.mist.launcher.data.AndroidApps.installLocal(context, apk, id, name, version) { msg ->
+                        toast(msg)
+                        if (msg.endsWith("installed.")) openPackage(id)?.let(::toast)
+                    }
+                }
+        }
+    }
+
+    fun openOrInstallLedcal() = openOrInstall(ledcalInstalled(), ledcalId, "LED Calibrator", "1.0", "devtools/ledcal.apk")
+
+    /** Opens its own setup screen, since that already walks through turning it on and switching to it. */
+    fun openOrInstallKeyboard() = openOrInstall(keyboardInstalled(), keyboardId, "Mist Keyboard", "0.1", "devtools/keyboard.apk")
+
+    fun keyboardEnabled(): Boolean {
+        val imm = context.getSystemService(android.view.inputmethod.InputMethodManager::class.java) ?: return false
+        return imm.enabledInputMethodList.any { it.packageName == keyboardId }
+    }
+
+    fun keyboardIsDefault(): Boolean {
+        val id = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD)
+        return id?.startsWith(keyboardId) == true
+    }
+
+    fun openKeyboardSettings() = start(Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS))?.let(::toast)
+
+    fun pickKeyboard() {
+        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showInputMethodPicker()
+    }
+
+    /** The rounded-corners overlay module; null without root. */
+    var roundedCorners by mutableStateOf<Boolean?>(null)
+        private set
+
+    fun checkRoundedCorners() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val now = com.mist.launcher.data.Modules.roundedCornersEnabled(context)
+            withContext(Dispatchers.Main) { roundedCorners = now }
+        }
+    }
+
+    fun toggleRoundedCorners() {
+        if (!com.mist.launcher.data.Root.available() && !com.mist.launcher.data.Root.tempRootAvailable()) {
+            return toast("Rounded corners needs root.")
+        }
+        if (rootWork != null) return
+        viewModelScope.launch {
+            if (!com.mist.launcher.data.Root.granted(context) && !askForRoot()) return@launch
+            val to = !(roundedCorners ?: false)
+            rootWork = "Changing the corners\u2026"
+            val why = withContext(Dispatchers.IO) { com.mist.launcher.data.Modules.setRoundedCorners(to) }
+            if (why == null) {
+                roundedCorners = to
+                // A dynamic overlay, unlike the rest of the system module: SystemUI picks it up
+                // once restarted, no device restart needed.
+                withContext(Dispatchers.IO) { com.mist.launcher.data.Root.shell("killall com.android.systemui") }
+            }
+            rootWork = null
+            if (why != null) toast(why)
         }
     }
 
@@ -592,6 +865,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         update { d -> d.copy(steamGames = d.steamGames.filterNot { gnItemId(it) == id }, meta = d.meta - id) }
     }
 
+    /** Deletes the ROM file itself through the folder access Mist already has. Not what a .cue, .gdi or .m3u points to. */
+    fun deleteRom(item: Item) {
+        val rom = item.rom ?: return
+        viewModelScope.launch {
+            val uri = Uri.parse(rom.uri)
+            var ok = withContext(Dispatchers.IO) {
+                runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) }.getOrDefault(false)
+            }
+            // Some storage providers keep a folder's write grant but still refuse to delete through it;
+            // root, where there is any, reaches the same file by its real path instead.
+            if (!ok && com.mist.launcher.data.Root.granted(context)) {
+                val path = com.mist.launcher.data.RomScanner.realPath(uri)
+                if (path != null) {
+                    val (code, _) = withContext(Dispatchers.IO) {
+                        com.mist.launcher.data.Root.shell("rm -f '${path.replace("'", "'\\''")}'")
+                    }
+                    ok = code == 0
+                }
+            }
+            if (!ok) {
+                toast("Couldn't delete ${item.title}. The folder may only allow Mist to read it.")
+                return@launch
+            }
+            data.meta[item.id]?.let { m -> SteamGridDb.Kind.entries.forEach { artwork.discard(m.art(it)) } }
+            update { d -> d.copy(roms = d.roms.filterNot { it.uri == rom.uri }, meta = d.meta - item.id) }
+            toast("Deleted ${item.title}.")
+            requestFocus()
+        }
+    }
+
     /** A game that only exists inside GameNative: a custom game, or one from GOG or Epic. [ref] is its id or its .exe path. */
     fun addGnGame(name: String, source: String, ref: String) {
         if (name.isBlank() || ref.isBlank()) return
@@ -612,7 +915,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Signs in with a QR code, or just syncs when this device is already signed in. */
     fun openSteamLogin() {
-        go(Section.STORE)
+        // The guided setup shows the sign-in itself, without leaving for the Store.
+        if (setupStep == null) go(Section.STORE)
         if (data.settings.steamRefresh.isNotEmpty()) syncSteam() else steamWeb = true
     }
 
@@ -673,8 +977,115 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             openPackage(item.pkg!!)
         }
-        if (error != null) toast(error)
-        else editMeta(item.id) { copy(lastPlayed = System.currentTimeMillis(), playCount = playCount + 1) }
+        if (error != null) {
+            toast(error)
+        } else {
+            editMeta(item.id) { copy(lastPlayed = System.currentTimeMillis(), playCount = playCount + 1) }
+            announcePlaying(item, resolvedPackage(item))
+        }
+    }
+
+    /** Which installed package playing this item actually opens, the same way for the index below. */
+    private fun resolvedPackage(item: Item): String? = if (item.gn != null) GAMENATIVE
+        else if (item.rom != null) Emulators.resolvePackage(context, item.meta.launch ?: defaultLaunch(item))
+        else item.pkg
+
+    /** The same cover Home and Library read their own highlight colour from. */
+    private fun coverBitmapFor(item: Item): android.graphics.Bitmap? {
+        val cover = item.meta.cover ?: item.rom?.cover
+        if (cover != null) return runCatching { com.mist.launcher.ui.Images.decode(context, Uri.parse(cover), 192) }.getOrNull()
+        item.meta.icon?.let { return runCatching { com.mist.launcher.ui.Images.decode(context, Uri.parse(it), 192) }.getOrNull() }
+        return item.pkg?.let { runCatching { context.packageManager.getApplicationIcon(it).toBitmap(192, 192) }.getOrNull() }
+    }
+
+    /**
+     * The same highlight colour Home and Library pick out of a game's own art, so the joystick lights
+     * can wear it too while that game is the one actually running. Null when there is no art to read,
+     * or "Selected game's color" is set to always use the interface's own accent instead.
+     */
+    private fun accentColorFor(item: Item): Int? {
+        if (data.settings.accentMode == AccentMode.FIXED) return null
+        val bitmap = coverBitmapFor(item) ?: return null
+        val color = if (data.settings.accentMode == AccentMode.DOMINANT) com.mist.launcher.ui.commonColor(bitmap)
+            else com.mist.launcher.ui.dominantColor(bitmap)
+        return color.toArgb()
+    }
+
+    /**
+     * Remembers the title and, when there is one, the same logo Home shows over its hero art, so the Mist
+     * menu can show it while it is up over that game: its own process (the accessibility fallback) reads
+     * the files directly; SystemUI's reads them through ThemeProvider, since it cannot otherwise reach
+     * Mist's own storage. With no logo, the menu falls back to the title too, the same as Home does.
+     * [pkg], the app this was actually handed to, lets the menu tell whether it is still the one on
+     * screen rather than trusting that whatever last played this way is still what is running now.
+     */
+    private fun announcePlaying(item: Item, pkg: String?) {
+        context.getSharedPreferences("mist_overlay", android.content.Context.MODE_PRIVATE).edit()
+            .putString("playingTitle", item.title)
+            .putString("playingPackage", pkg ?: "")
+            .apply()
+        val logo = item.meta.logo
+        viewModelScope.launch(Dispatchers.IO) {
+            val file = java.io.File(context.filesDir, "playing_logo.png")
+            if (logo == null) {
+                file.delete()
+            } else {
+                // A transparent logo has to stay PNG; flattening it to JPEG would fill that in black.
+                val bitmap = runCatching { com.mist.launcher.ui.Images.decode(context, Uri.parse(logo), 300) }.getOrNull()
+                if (bitmap != null) {
+                    runCatching { java.io.FileOutputStream(file).use { out -> bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out) } }
+                } else {
+                    file.delete()
+                }
+            }
+            val editor = context.getSharedPreferences("mist_overlay", android.content.Context.MODE_PRIVATE).edit()
+            accentColorFor(item)?.let { editor.putInt("playingColor", it) } ?: editor.remove("playingColor")
+            editor.apply()
+        }
+    }
+
+    /**
+     * Beyond whatever was last launched through Mist's own Play, the menu can also recognise a game
+     * picked back up some other way (Android's own recents, say) when exactly one item in the whole
+     * library opens the app now in front: two or more sharing it (RetroArch, GameNative, any emulator
+     * with more than one ROM cataloged) makes that package too ambiguous to guess from, so it is left
+     * out, same as if nothing had ever been indexed for it.
+     */
+    private fun rebuildPlayingIndex() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val byPkg = allItems.mapNotNull { item -> resolvedPackage(item)?.let { it to item } }
+                .groupBy({ it.first }, { it.second })
+                .filterValues { it.size == 1 }
+                .mapValues { it.value[0] }
+            context.getSharedPreferences("mist_overlay", android.content.Context.MODE_PRIVATE).edit()
+                .putString("playingIndex", JSONObject().apply {
+                    byPkg.forEach { (pkg, item) ->
+                        put(pkg, JSONObject().apply {
+                            put("title", item.title)
+                            accentColorFor(item)?.let { put("color", it) }
+                        })
+                    }
+                }.toString())
+                .apply()
+            val dir = java.io.File(context.filesDir, "playing_logos").apply { mkdirs() }
+            val keep = HashSet<String>()
+            byPkg.forEach { (pkg, item) ->
+                val file = java.io.File(dir, "${pkg.hashCode()}.png")
+                keep += file.name
+                val logo = item.meta.logo
+                if (logo == null) {
+                    file.delete()
+                    return@forEach
+                }
+                val bitmap = runCatching { com.mist.launcher.ui.Images.decode(context, Uri.parse(logo), 300) }.getOrNull()
+                if (bitmap != null) {
+                    runCatching { java.io.FileOutputStream(file).use { out -> bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out) } }
+                } else {
+                    file.delete()
+                }
+            }
+            dir.listFiles()?.forEach { f -> if (f.name !in keep) f.delete() }
+        }
     }
 
     private val NINTENDO_PLATFORMS = setOf("nes", "snes", "gb", "gbc", "gba", "n64", "nds", "3ds", "gc", "wii")
@@ -1194,6 +1605,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun restoreDefaultPlatforms() = update { d ->
         val have = d.platforms.map { it.id }.toSet()
         d.copy(platforms = d.platforms + DefaultPlatforms.filter { it.id !in have })
+    }
+
+    /**
+     * Puts every platform back in Mist's own order, which groups each maker's systems together.
+     * A platform this device created by hand, which that order says nothing about, keeps its
+     * place right before Unsorted instead; "Move earlier"/"Move later" still work after this.
+     */
+    fun sortPlatformsByFamily() = update { d ->
+        val order = DefaultPlatforms.map { it.id }
+        val (unsorted, rest) = d.platforms.partition { it.id == PLATFORM_UNSORTED }
+        val sorted = rest.sortedBy { p -> order.indexOf(p.id).let { if (it < 0) Int.MAX_VALUE else it } }
+        d.copy(platforms = sorted + unsorted)
     }
 
     private fun <T> List<T>.moved(step: Int, match: (T) -> Boolean): List<T> {

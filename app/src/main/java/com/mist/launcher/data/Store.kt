@@ -44,13 +44,14 @@ class Store(context: Context) {
                 .put("uiSounds", s.uiSounds)
                 .put("ambient", s.ambient)
                 .put("muteSystemSounds", s.muteSystemSounds)
-                .put("glow", s.glow.name)
+                .put("accentColor", s.accentColor.name)
                 .put("switcherRow", s.switcherRow)
                 .put("ledGlow", s.ledGlow)
                 .put("artFolder", s.artFolder)
                 .put("oled", s.oled)
                 .put("hiddenIcons", JSONArray(s.hiddenIcons.toList()))
                 .put("appMenuOverlay", s.appMenuOverlay)
+                .put("devTools", s.devTools)
                 .put("accentMode", s.accentMode.name)
                 .put("homeDays", s.homeDays)
                 .put("homeLimit", s.homeLimit)
@@ -117,13 +118,15 @@ class Store(context: Context) {
                 uiSounds = s.optBoolean("uiSounds", def.uiSounds),
                 ambient = s.optBoolean("ambient", def.ambient),
                 muteSystemSounds = s.optBoolean("muteSystemSounds", def.muteSystemSounds),
-                glow = enumOr(s.optString("glow"), def.glow),
+                // "glow" is the old key, from before the setting was renamed to "accent".
+                accentColor = enumOr(s.optString("accentColor").ifEmpty { s.optString("glow") }, def.accentColor),
                 switcherRow = s.optBoolean("switcherRow", def.switcherRow),
                 ledGlow = s.optBoolean("ledGlow", def.ledGlow),
                 artFolder = s.optString("artFolder", def.artFolder),
                 oled = s.optBoolean("oled", def.oled),
                 hiddenIcons = s.optJSONArray("hiddenIcons")?.let { a -> strings(a).toSet() } ?: emptySet(),
                 appMenuOverlay = s.optBoolean("appMenuOverlay", def.appMenuOverlay),
+                devTools = s.optBoolean("devTools", def.devTools),
                 accentMode = enumOr(s.optString("accentMode"), def.accentMode),
                 homeDays = s.optInt("homeDays", def.homeDays),
                 homeLimit = s.optInt("homeLimit", def.homeLimit),

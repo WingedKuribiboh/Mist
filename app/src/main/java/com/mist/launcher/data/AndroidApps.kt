@@ -139,7 +139,8 @@ object AndroidApps {
                     learn(app, entry, found)
                     scope.launch {
                         try {
-                            if (Root.granted(app)) {
+                            // A device with only the vendor temp-root fallback cannot carry an apk's bytes through it.
+                            if (Root.granted(app) && Root.available()) {
                                 // Still shown as busy: a large app takes a while to install.
                                 progress[entry.id] = -1
                                 val why = withContext(Dispatchers.IO) { Root.install(target) }
@@ -169,6 +170,25 @@ object AndroidApps {
             } catch (e: Exception) {
                 progress.remove(entry.id)
                 say("${entry.name}: ${e.message ?: "download failed"}")
+            }
+        }
+    }
+
+    /** Installs a file already on disk, bundled rather than downloaded: silently with root, else through the system installer. */
+    fun installLocal(context: Context, apk: File, id: String, name: String, version: String, say: (String) -> Unit) {
+        val app = context.applicationContext
+        scope.launch {
+            if (Root.granted(app) && Root.available()) {
+                val why = withContext(Dispatchers.IO) { Root.install(apk) }
+                apk.delete()
+                if (why == null) {
+                    installed(app, id, version)
+                    say("$name installed.")
+                } else {
+                    say("Couldn't install $name: $why")
+                }
+            } else {
+                withContext(Dispatchers.IO) { install(app, apk, id, version) }
             }
         }
     }

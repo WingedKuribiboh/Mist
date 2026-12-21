@@ -73,12 +73,12 @@ fun AppRoot(vm: MainViewModel) = MistTheme {
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Sounds.init(appContext) } }
     // Read here, not inside the effect, so that changing a setting runs the effect again.
     val settings = vm.data.settings
-    LaunchedEffect(settings.muteSystemSounds, settings.glow, settings.ledGlow) {
+    LaunchedEffect(settings.muteSystemSounds, settings.accentColor, settings.ledGlow) {
         // The system module applies these; tell it the values have changed.
         appContext.getSharedPreferences("mist_overlay", android.content.Context.MODE_PRIVATE).edit()
             .putBoolean("muteSystem", settings.muteSystemSounds)
-            .putInt("accent", settings.glow.light.toInt())
-            .putInt("accentDeep", settings.glow.deep.toInt())
+            .putInt("accent", settings.accentColor.light.toInt())
+            .putInt("accentDeep", settings.accentColor.deep.toInt())
             .putBoolean("ledGlow", settings.ledGlow).apply()
         appContext.contentResolver.notifyChange(android.net.Uri.parse("content://com.mist.launcher.theme"), null)
     }
@@ -86,9 +86,9 @@ fun AppRoot(vm: MainViewModel) = MistTheme {
         Sounds.enabled = settings.uiSounds
         com.mist.launcher.sidepanel.Ambient.setWanted(settings.ambient)
         Palette.oled = settings.oled
-        Palette.glow = settings.glow
+        Palette.accentColor = settings.accentColor
         Lights.enabled = settings.ledGlow
-        com.mist.launcher.sidepanel.Style.glow(settings.glow.light.toInt(), settings.glow.deep.toInt())
+        com.mist.launcher.sidepanel.Style.accent(settings.accentColor.light.toInt(), settings.accentColor.deep.toInt())
         com.mist.launcher.sidepanel.Style.oled(settings.oled)
         com.mist.launcher.sidepanel.StatusStrip.hide(settings.hiddenIcons)
         MenuOverlayService.enabled = settings.appMenuOverlay
@@ -102,6 +102,12 @@ fun AppRoot(vm: MainViewModel) = MistTheme {
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MistScrollSpec) {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Palette.bgTop, Palette.bg)))) {
+        val setup = vm.setupStep
+        if (setup != null) {
+            if (vm.steamWeb) SteamWeb(vm) else SetupScreen(vm, setup)
+            OverlayHost(vm)
+            return@Box
+        }
         HeroBackground(vm)
         // A Store platform page's colour, from the very top of the screen down.
         vm.pageTint?.let {

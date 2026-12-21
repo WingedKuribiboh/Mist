@@ -38,7 +38,7 @@ public final class Style {
     }
 
     /** The highlight and glow color chosen in the launcher. */
-    public static void glow(int light, int deep) {
+    public static void accent(int light, int deep) {
         ACCENT = light;
         ACCENT_DEEP = deep;
     }

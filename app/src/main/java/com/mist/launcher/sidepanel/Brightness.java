@@ -9,18 +9,23 @@ import android.graphics.drawable.Drawable;
 import android.hardware.display.DisplayManager;
 import android.view.Display;
 
-import java.util.Arrays;
 import java.util.List;
 
 import de.robv.android.xposed.XposedBridge;
 
 /**
- * The screen's brightness in ten steps, set the way SystemUI's own slider does it. The steps are
- * squared so that they look evenly spaced.
+ * The screen's brightness in steps of 5, from 5 to 100, set the way SystemUI's own slider does it.
+ * The steps are squared so that they look evenly spaced.
  */
 final class Brightness {
-    private static final List<String> NAMES =
-            Arrays.asList("10", "20", "30", "40", "50", "60", "70", "80", "90", "100");
+    private static final int STEP = 5;
+    private static final List<String> NAMES = buildNames();
+
+    private static List<String> buildNames() {
+        List<String> names = new java.util.ArrayList<>(100 / STEP);
+        for (int percent = STEP; percent <= 100; percent += STEP) names.add(String.valueOf(percent));
+        return names;
+    }
 
     private final DisplayManager displays;
 

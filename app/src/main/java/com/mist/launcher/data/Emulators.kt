@@ -70,6 +70,12 @@ object Emulators {
     private fun isInstalled(context: Context, pkg: String) =
         context.packageManager.getLaunchIntentForPackage(pkg) != null
 
+    /** Which installed package a launch would actually open, so the menu can tell if it is still the one on screen. */
+    fun resolvePackage(context: Context, specs: String): String? {
+        val list = specs.split(',').filter { it.isNotBlank() }
+        return list.firstNotNullOfOrNull { packageFor(context, it) }
+    }
+
     private fun packageFor(context: Context, spec: String): String? {
         val value = spec.substringAfter(':')
         val pkg = when (spec.substringBefore(':')) {

@@ -67,11 +67,11 @@ enum class HomeFilter(val label: String) {
 
 /** Where the highlight colour on a selected game comes from. */
 enum class AccentMode(val label: String) {
-    VIVID("Most vivid color in the art"), DOMINANT("Dominant color of the art"), FIXED("Always the glow color")
+    VIVID("Most vivid color in the art"), DOMINANT("Dominant color of the art"), FIXED("Always the accent color")
 }
 
 /** The interface's own highlight and glow: a light shade for edges and a deeper one for fills and glow. */
-enum class GlowColor(val label: String, val light: Long, val deep: Long) {
+enum class AccentColor(val label: String, val light: Long, val deep: Long) {
     BLUE("Blue", 0xFF66C0F4, 0xFF1A9FFF),
     TEAL("Teal", 0xFF5EE6D6, 0xFF00BFA5),
     GREEN("Green", 0xFF8BE36B, 0xFF3DBE29),
@@ -105,11 +105,13 @@ data class Settings(
     val oled: Boolean = false,
     val hiddenIcons: Set<String> = emptySet(),
     val appMenuOverlay: Boolean = true,
+    /** Whether the developer tools section (LED calibration, Mist Keyboard shortcut) is shown at all. */
+    val devTools: Boolean = false,
     val accentMode: AccentMode = AccentMode.VIVID,
-    val glow: GlowColor = GlowColor.BLUE,
+    val accentColor: AccentColor = AccentColor.BLUE,
     /** The app switcher is one row that scrolls sideways, rather than a grid. */
     val switcherRow: Boolean = false,
-    /** The joystick lights take the glow color. */
+    /** The joystick lights take the accent color. */
     val ledGlow: Boolean = false,
     /** A folder (tree uri) for downloaded artwork; empty keeps it inside Mist. */
     val artFolder: String = "",

@@ -149,6 +149,8 @@ fun LibraryScreen(vm: MainViewModel) {
                     } else {
                         null
                     },
+                    // The active pill glows even once focus has moved down into the grid, so it stays easy to spot.
+                    glow = selected,
                 ) {
                     val pad = Modifier.padding(horizontal = 14.dp).height(Dimens.pillHeight).wrapContentHeight(Alignment.CenterVertically)
                     if (t is Tab.OfPlatform && t.id == com.mist.launcher.data.PLATFORM_APPS) {

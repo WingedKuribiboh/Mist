@@ -82,7 +82,7 @@ private val ANDROID_PLATFORM = Romm.Platform(-1001, "Android", "android", 0, nul
 /** Covers per row on a console's page: four closed ones plus one open capsule fit the screen. */
 private const val GAMES_PER_ROW = 5
 
-private fun countLabel(n: Int) = if (n == 1) "1 game" else "$n games"
+internal fun countLabel(n: Int) = if (n == 1) "1 game" else "$n games"
 
 private fun size(bytes: Long) = when {
     bytes <= 0 -> ""

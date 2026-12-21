@@ -105,7 +105,8 @@ fun AndroidStore(vm: MainViewModel, show: String? = null, back: () -> Unit) {
 
     fun get(entry: Obtainium.Entry, release: Release, file: ApkFile) {
         vm.closeOverlays()
-        if (!com.mist.launcher.data.Root.granted(context) && !context.packageManager.canRequestPackageInstalls()) {
+        val silently = com.mist.launcher.data.Root.granted(context) && com.mist.launcher.data.Root.available()
+        if (!silently && !context.packageManager.canRequestPackageInstalls()) {
             vm.toast("Allow Mist to install apps, then try again.")
             val allow = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
             vm.start(allow)?.let(vm::toast)

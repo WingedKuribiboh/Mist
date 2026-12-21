@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
 
     /** The overlay menu asks for a section by name. */
     private fun openRequestedSection(intent: Intent?): Boolean {
+        if (vm.setupStep != null) return false
         val section = intent?.getStringExtra(EXTRA_SECTION)?.let { name -> Section.entries.firstOrNull { it.name == name } } ?: return false
         intent.removeExtra(EXTRA_SECTION)
         vm.closeOverlays()
@@ -92,6 +93,8 @@ class MainActivity : ComponentActivity() {
     /** Pressing the system Home button while Mist is the launcher returns to its Home section. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Home does not leave the setup; B steps back through it.
+        if (vm.setupStep != null) return
         if (openRequestedSection(intent)) return
         // The left-edge swipe, passed on by the system module.
         if (intent.getBooleanExtra("mist.menu", false)) {
@@ -111,9 +114,9 @@ class MainActivity : ComponentActivity() {
 
     /** Once: offer to do the permission setup with root, if the device has it. */
     private fun offerRoot() {
-        if (com.mist.launcher.data.Root.offered(this) || !vm.overlays.isEmpty()) return
-        val rooted = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/debug_ramdisk/su").any { java.io.File(it).exists() }
-        if (!rooted) return
+        // The guided setup has its own place for this.
+        if (com.mist.launcher.data.Root.offered(this) || !vm.overlays.isEmpty() || vm.setupStep != null) return
+        if (!com.mist.launcher.data.Root.available() && !com.mist.launcher.data.Root.tempRootAvailable()) return
         com.mist.launcher.data.Root.markOffered(this)
         vm.confirm(
             // Menu titles are one line.
@@ -128,6 +131,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         offerRoot()
+        vm.resumes++
         hideSystemBars()
         vm.refresh()
         com.mist.launcher.sidepanel.Ambient.setVisible(true)
@@ -165,7 +169,7 @@ class MainActivity : ComponentActivity() {
         val cancel = if (swap) KeyEvent.KEYCODE_BUTTON_A else KeyEvent.KEYCODE_BUTTON_B
         val released = event.action == KeyEvent.ACTION_UP && !event.isCanceled
         val firstDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-        val free = vm.overlays.isEmpty() && !vm.sidebarOpen
+        val free = vm.overlays.isEmpty() && !vm.sidebarOpen && vm.setupStep == null
         when (event.keyCode) {
             confirm -> return super.dispatchKeyEvent(
                 KeyEvent(
