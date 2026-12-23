@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Mist Menu Sorter</title>
+<meta name="claude:search" content="Interactive tool for reorganizing Mist launcher's menus. Drag entries to reorder them, move entries between menus or settings categories, mark clutter for removal, and leave notes. Looks like a dark-themed settings app with draggable cards grouped into panels for Settings, the per-game menu, the Library menu, the Android store app menu, and other sub-menus. Resembles a card-sorting / information-architecture planning board.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{
+    --bg:#15171c; --panel:#1c1f26; --card:#242832; --card2:#2b303c;
+    --border:#333948; --text:#e8eaf0; --sub:#9aa2b2; --accent:#66c0f4;
+    --accent-deep:#3d8fc9; --danger:#e5484d; --warn:#e5a84d; --good:#6bd68a;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;}
+  header{padding:18px 22px 10px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:5;}
+  h1{font-size:18px;margin:0 0 4px;}
+  .hint{color:var(--sub);font-size:12.5px;margin:0 0 12px;max-width:900px;line-height:1.5;}
+  nav.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;}
+  nav.tabs button{background:var(--card);border:1px solid var(--border);color:var(--text);padding:8px 14px;border-radius:8px;font-size:13px;cursor:pointer;}
+  nav.tabs button.active{background:var(--accent-deep);border-color:var(--accent);}
+  nav.tabs button .count{color:var(--sub);font-size:11px;margin-left:5px;}
+  nav.tabs button.active .count{color:#dff0fb;}
+  main{padding:16px 22px 60px;max-width:1100px;margin:0 auto;}
+  .groups{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px;}
+  .groups button{background:transparent;border:1px solid var(--border);color:var(--sub);padding:6px 11px;border-radius:999px;font-size:12px;cursor:pointer;}
+  .groups button.active{background:var(--card2);color:var(--text);border-color:var(--accent-deep);}
+  .section-head{color:var(--sub);font-size:11px;text-transform:uppercase;letter-spacing:.06em;margin:18px 0 6px;padding-left:2px;display:flex;align-items:center;gap:8px;}
+  .section-head .htext{cursor:text;border-bottom:1px dashed transparent;}
+  .section-head .htext:hover{border-bottom-color:var(--sub);}
+  .section-head button{background:none;border:none;color:var(--sub);cursor:pointer;font-size:12px;padding:0 2px;}
+  .section-head button:hover{color:var(--danger);}
+  .addheading{background:transparent;border:1px dashed var(--border);color:var(--sub);padding:7px 12px;border-radius:8px;font-size:12px;cursor:pointer;margin-top:14px;width:100%;text-align:left;}
+  .addheading:hover{border-color:var(--accent-deep);color:var(--text);}
+  .list{display:flex;flex-direction:column;gap:6px;min-height:10px;border-radius:10px;}
+  .list.dragover{outline:2px dashed var(--accent);outline-offset:4px;}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:9px;padding:10px 12px;display:flex;align-items:center;gap:10px;cursor:grab;}
+  .card:active{cursor:grabbing;}
+  .card.cut{opacity:.45;}
+  .card.cut .label{text-decoration:line-through;}
+  .card.dragging{opacity:.3;}
+  .handle{color:var(--sub);font-size:14px;user-select:none;}
+  .body{flex:1;min-width:0;}
+  .row1{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .label{font-size:13.5px;}
+  .value{color:var(--sub);font-size:12px;}
+  .badge{font-size:10px;padding:1px 6px;border-radius:5px;border:1px solid;white-space:nowrap;}
+  .badge.destructive{color:var(--danger);border-color:var(--danger);}
+  .badge.cond{color:var(--warn);border-color:var(--warn);}
+  .badge.dup{color:#cda8ff;border-color:#8a63c9;cursor:help;}
+  .note{width:100%;margin-top:6px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:12px;padding:5px 7px;}
+  .note::placeholder{color:#5c6274;}
+  .ctrls{display:flex;align-items:center;gap:4px;flex-shrink:0;}
+  .ctrls button{background:var(--card2);border:1px solid var(--border);color:var(--text);width:26px;height:26px;border-radius:6px;cursor:pointer;font-size:12px;}
+  .ctrls button:hover{border-color:var(--accent-deep);}
+  .ctrls button.active-cut{background:var(--danger);border-color:var(--danger);color:#fff;}
+  select.moveto{background:var(--card2);border:1px solid var(--border);color:var(--text);font-size:11.5px;border-radius:6px;padding:3px 4px;max-width:150px;}
+  .toolbar{display:flex;gap:8px;margin:18px 0 4px;flex-wrap:wrap;}
+  .toolbar button{background:var(--card2);border:1px solid var(--border);color:var(--text);padding:8px 13px;border-radius:8px;font-size:12.5px;cursor:pointer;}
+  .toolbar button.primary{background:var(--accent-deep);border-color:var(--accent);}
+  .toolbar button.danger{border-color:var(--danger);color:var(--danger);}
+  textarea.export{width:100%;height:260px;background:#0f1116;border:1px solid var(--border);border-radius:8px;color:#bcd;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;padding:10px;margin-top:10px;display:none;}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--card2);border:1px solid var(--accent);padding:8px 16px;border-radius:8px;font-size:12.5px;opacity:0;transition:opacity .25s;pointer-events:none;}
+  .toast.show{opacity:1;}
+  .empty{color:var(--sub);font-size:12px;padding:10px 2px;font-style:italic;}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--sub);font-size:11px;margin-top:4px;}
+  .legend span{display:flex;align-items:center;gap:5px;}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;}
+</style>
+</head>
+<body>
+<header>
+  <h1>Mist — Menu Sorter</h1>
+  <p class="hint">
+    Drag cards (⠿) to reorder within a list. Use the "move to…" dropdown to relocate an item into a different
+    menu or category. Click ✕ to mark an item as clutter to cut; click it again to restore. Add a note on any item,
+    then hit <b>Export plan</b> when you're done — paste the result back to me and I'll make the code match.
+    Everything here is saved automatically in this browser (localStorage), so you can come back and keep tweaking it.
+  </p>
+  <div class="legend">
+    <span><span class="badge destructive" style="padding:0 4px;">!</span> destructive action (shown in red in-app)</span>
+    <span><span class="badge cond" style="padding:0 4px;">?</span> only shown conditionally</span>
+    <span><span class="badge dup" style="padding:0 4px;">⇄</span> looks like it duplicates another entry — hover for where</span>
+  </div>
+</header>
+<main>
+  <nav class="tabs" id="tabs"></nav>
+  <div class="groups" id="groups"></div>
+  <div id="content"></div>
+  <div class="toolbar">
+    <button class="primary" id="btnExport">Export plan</button>
+    <button id="btnCopy" style="display:none;">Copy to clipboard</button>
+    <button id="btnReset" class="danger">Reset everything</button>
+  </div>
+  <textarea class="export" id="exportBox" readonly></textarea>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+// ---------- Source data, pulled from Mist's actual menu code ----------
+function mk(id, label, opts){ opts = opts || {}; return Object.assign({id, label}, opts); }
+
+const DATA = {
+  settings: {
+    label: "Settings",
+    isGrouped: true,
+    groups: [
+      { id:"home", label:"Home screen", sections:[
+        { header:"Recents", items:[
+          mk("set-home-filter","Recents filter",{value:"e.g. Recently played"}),
+          mk("set-home-showemu","Show emulators in recents",{value:"On/Off"}),
+          mk("set-home-days","Recents go back",{value:"N days"}),
+          mk("set-home-limit","Maximum recents",{value:"count"}),
+        ]},
+        { header:"Appearance", items:[
+          mk("set-home-accentmode","Highlight color",{value:"mode"}),
+        ]},
+        { header:"Rows", items:[
+          mk("set-home-added","Recently added row",{value:"On/Off"}),
+          mk("set-home-favs","Favorites row",{value:"On/Off"}),
+          mk("set-home-hidden","Hidden items",{value:"count", dup:"Library menu → Show hidden"}),
+        ]},
+      ]},
+      { id:"library", label:"Library", sections:[
+        { header:"ROMs", items:[
+          mk("set-lib-folder","ROMs folder",{value:"path / count"}),
+          mk("set-lib-rescan","Rescan ROMs",{value:"count found", dup:"Library menu → Rescan ROMs"}),
+          mk("set-lib-platforms","Platforms and emulators",{value:"count", dup:"Library menu → Manage platforms"}),
+          mk("set-lib-saves","Saves folder",{value:"path"}),
+          mk("set-lib-savesync","Sync saves with RomM",{value:"On/Off"}),
+          mk("set-lib-dlonlaunch","Download save on launch",{value:"On/Off"}),
+          mk("set-lib-uponexit","Upload save on exit",{value:"On/Off"}),
+          mk("set-lib-pokedaisy","Open Pokémon games with PokeDaisy",{value:"On/Off"}),
+        ]},
+        { header:"Browsing", items:[
+          mk("set-lib-collections","Collections",{value:"count", dup:"Library menu → Manage collections"}),
+          mk("set-lib-allapps","Include all Android apps",{value:"On/Off"}),
+          mk("set-lib-showhidden","Show hidden games",{value:"On/Off", dup:"Library menu → Show hidden"}),
+          mk("set-lib-coloredtabs","Platform-colored tabs",{value:"On/Off", dup:"Library menu → Platform-colored tabs"}),
+        ]},
+      ]},
+      { id:"artwork", label:"Artwork", sections:[
+        { header:null, items:[
+          mk("set-art-apikey","API key",{value:"Not set/Saved"}),
+          mk("set-art-folder","Artwork folder",{value:"path"}),
+          mk("set-art-keepinside","Keep artwork inside Mist again",{value:"(only shown if folder set)", cond:true}),
+          mk("set-art-scrape","Scrape whole library",{value:"status", dup:"Library menu → Scrape artwork"}),
+          mk("set-art-hero","Hero backgrounds",{value:"On/Off"}),
+        ]},
+      ]},
+      { id:"store", label:"Store", sections:[
+        { header:"RomM", items:[
+          mk("set-store-addr","Server address",{value:"url"}),
+          mk("set-store-user","Username",{value:"text"}),
+          mk("set-store-pass","Password",{value:"Saved/Not set"}),
+          mk("set-store-bios","BIOS folder",{value:"path"}),
+          mk("set-store-dlbios","Download BIOS and firmware",{value:""}),
+          mk("set-store-disconnect","Disconnect",{value:"(only if connected)", cond:true}),
+        ]},
+        { header:"GameNative", items:[
+          mk("set-store-gnfolder","GameNative export folder",{value:"path"}),
+          mk("set-store-gnsync","Sync GameNative library",{value:""}),
+          mk("set-store-gnadd","Add GameNative game",{value:""}),
+        ]},
+        { header:"Steam", items:[
+          mk("set-store-steamsignin","Sign in to Steam",{value:"(exact label truncated in source)"}),
+          mk("set-store-steamsignout","Sign out of Steam",{value:""}),
+        ]},
+      ]},
+      { id:"controls", label:"Controller and sound", sections:[
+        { header:"Controller", items:[
+          mk("set-ctrl-swapab","Swap A and B",{value:"On/Off"}),
+          mk("set-ctrl-autolayout","Auto Nintendo layout",{value:"On/Off (device-dependent)", cond:true}),
+          mk("set-ctrl-vibe","Vibration strength",{value:"level"}),
+        ]},
+        { header:"Sound", items:[
+          mk("set-snd-ui","Interface sounds",{value:"On/Off"}),
+          mk("set-snd-ambient","Ambient background sound",{value:"On/Off"}),
+          mk("set-snd-system","Android system sounds",{value:"On/Off"}),
+        ]},
+        { header:"Menu", items:[
+          mk("set-menu-overlay","Menu over other apps",{value:"Needs setup / On/Off"}),
+        ]},
+      ]},
+      { id:"keyboard", label:"Keyboard", sections:[
+        { header:null, items:[
+          mk("set-kb-enabled","Enabled",{value:"On/Off"}),
+          mk("set-kb-default","Default input method",{value:"Mist Keyboard / Something else"}),
+        ]},
+      ]},
+      { id:"theme", label:"Theme", sections:[
+        { header:"Colors", items:[
+          mk("set-thm-oled","OLED black menus",{value:"On/Off"}),
+          mk("set-thm-accent","Accent color",{value:"color name"}),
+          mk("set-thm-ledglow","Joystick lights match accent",{value:"On/Off"}),
+          mk("set-thm-ledcal","LED calibration",{value:"Not set/Calibrated", dup:"Developer tools → LED calibration"}),
+          mk("set-thm-switcher","App switcher layout",{value:"Grid/Sideways row"}),
+        ]},
+        { header:"Shape", items:[
+          mk("set-thm-corners","Rounded corners",{value:"On/Off/Needs root"}),
+        ]},
+        { header:"Status icons", items:[
+          mk("set-thm-icons","Status icon: <each icon>",{value:"Shown/Hidden, repeated per icon"}),
+        ]},
+      ]},
+      { id:"system", label:"System", sections:[
+        { header:null, items:[
+          mk("set-sys-root","Root access",{value:"Granted/Not used"}),
+          mk("set-sys-usage","Usage access",{value:"Granted/Needed"}),
+          mk("set-sys-home","Default home app",{value:"Choose"}),
+          mk("set-sys-androidsettings","Android settings",{value:"Open"}),
+          mk("set-sys-guidedsetup","Guided setup",{value:"Run again"}),
+          mk("set-sys-devtools","Developer tools",{value:"On/Off"}),
+        ]},
+      ]},
+      { id:"devtools", label:"Developer tools", sections:[
+        { header:null, items:[
+          mk("set-dev-ledcal","LED calibration",{value:"Open/Install", dup:"Theme → LED calibration"}),
+        ]},
+      ]},
+    ],
+  },
+
+  gamemenu: {
+    label: "Game menu (Home & Library)",
+    isGrouped:false,
+    sections:[
+      { header:null, items:[
+        mk("gm-play","Play",{}),
+        mk("gm-fav","Favorite",{value:"On/Off"}),
+        mk("gm-collections","Collections",{value:"count"}),
+        mk("gm-rename","Rename",{value:"current title"}),
+        mk("gm-platform","Platform",{value:"current platform"}),
+        mk("gm-artwork","Artwork",{value:"matched name"}),
+        mk("gm-emulator","Emulator",{value:"current emulator", cond:true}),
+        mk("gm-delete","Delete ROM file",{destructive:true, cond:true}),
+        mk("gm-syncsave","Sync save with RomM",{cond:true}),
+        mk("gm-hidehome","Hide from Home",{value:"On/Off"}),
+        mk("gm-hideeverywhere","Hide everywhere",{value:"On/Off"}),
+        mk("gm-removefrommist","Remove from Mist",{cond:true, value:"Android app entries"}),
+        mk("gm-appinfo","App info",{cond:true, value:"Android app entries"}),
+        mk("gm-uninstall","Uninstall",{destructive:true, cond:true, value:"Android app entries"}),
+        mk("gm-close","Close",{}),
+      ]},
+    ],
+  },
+
+  librarymenu: {
+    label: "Library menu",
+    isGrouped:false,
+    sections:[
+      { header:null, items:[
+        mk("lm-sortby","Sort by",{value:"current sort"}),
+        mk("lm-reverse","Reverse order",{value:"On/Off"}),
+        mk("lm-search","Search",{value:"current search text"}),
+        mk("lm-newcollection","+ New collection",{}),
+        mk("lm-editcollection","Edit this collection",{cond:true,value:"only on a collection tab"}),
+        mk("lm-editplatform","Edit this platform",{cond:true,value:"only on a platform tab"}),
+        mk("lm-addgn","+ GameNative game",{}),
+        mk("lm-managecollections","Manage collections",{dup:"Settings → Library → Collections"}),
+        mk("lm-manageplatforms","Manage platforms",{dup:"Settings → Library → Platforms and emulators"}),
+        mk("lm-romfolders","ROM folders",{}),
+        mk("lm-rescan","Rescan ROMs",{dup:"Settings → Library → Rescan ROMs"}),
+        mk("lm-showhidepills","Show or hide pills",{value:"N hidden"}),
+        mk("lm-coloredtabs","Platform-colored tabs",{value:"On/Off", dup:"Settings → Library → Platform-colored tabs"}),
+        mk("lm-scrapeartwork","Scrape artwork",{value:"status", dup:"Settings → Artwork → Scrape whole library"}),
+        mk("lm-showhidden","Show hidden",{value:"On/Off", dup:"Settings → Library → Show hidden games"}),
+        mk("lm-close","Close",{}),
+      ]},
+    ],
+  },
+
+  storemenu: {
+    label: "Android Store app menu",
+    isGrouped:false,
+    sections:[
+      { header:null, items:[
+        mk("sm-latest","Latest version",{value:"version string"}),
+        mk("sm-installed","Installed version",{cond:true}),
+        mk("sm-installupdate","Install / Update",{value:"release name"}),
+        mk("sm-choosefile","Choose the file",{cond:true,value:"when a release has multiple files"}),
+        mk("sm-open","Open",{cond:true,value:"when installed"}),
+        mk("sm-obtainium","Add to Obtainium / Open Obtainium",{}),
+        mk("sm-removelist","Remove from this list",{cond:true}),
+        mk("sm-uninstall","Uninstall",{destructive:true,cond:true}),
+        mk("sm-close","Close",{}),
+      ]},
+    ],
+  },
+
+  other: {
+    label:"Other menus",
+    isGrouped:true,
+    groups:[
+      { id:"downloads", label:"Downloads", sections:[
+        { header:null, items:[
+          mk("dl-emptyqueue","Nothing in the queue",{cond:true}),
+          mk("dl-gameshead","Games",{cond:true,value:"section header"}),
+          mk("dl-gameitem","<each queued game>",{value:"progress / speed, opens its own sub-menu"}),
+          mk("dl-firmwarehead","BIOS and firmware",{value:"section header"}),
+          mk("dl-firmwareitem","<each queued firmware file>",{value:"progress / speed, opens its own sub-menu"}),
+          mk("dl-clearfinished","Clear finished",{}),
+          mk("dl-totalspeed","Total speed",{cond:true,value:"combined speed"}),
+        ]},
+      ]},
+      { id:"bios", label:"BIOS & firmware browser", sections:[
+        { header:null, items:[
+          mk("bios-platformlist","<platform list>",{value:"count of games per platform"}),
+          mk("bios-firmwarelist","<firmware list per platform>",{value:"verified · size"}),
+        ]},
+      ]},
+      { id:"collections", label:"Collections editor", sections:[
+        { header:"Collections list", items:[
+          mk("col-list","<each collection>",{value:"game count"}),
+          mk("col-new","+ New collection",{}),
+          mk("col-back","Back",{}),
+        ]},
+        { header:"Single collection", items:[
+          mk("col-rename","Rename",{value:"current name"}),
+          mk("col-addremove","Add or remove games",{value:"count"}),
+          mk("col-earlier","Move earlier",{}),
+          mk("col-later","Move later",{}),
+          mk("col-delete","Delete collection",{destructive:true}),
+          mk("col-back2","Back",{}),
+        ]},
+      ]},
+      { id:"platforms", label:"Platforms editor", sections:[
+        { header:"Platforms list", items:[
+          mk("plat-list","<each platform, grouped by family>",{value:"Hidden / short label"}),
+          mk("plat-new","+ New platform",{}),
+          mk("plat-groupfamily","Group by family",{}),
+          mk("plat-restoredefaults","Restore deleted defaults",{}),
+          mk("plat-back","Back",{}),
+        ]},
+        { header:"Single platform", items:[
+          mk("plat-name","Name",{value:"current name"}),
+          mk("plat-short","Short label",{value:"current short label"}),
+          mk("plat-color","Color",{value:"Brand/custom"}),
+          mk("plat-wordmark","Wordmark",{}),
+          mk("plat-font","Font style",{}),
+          mk("plat-resetbrand","Reset to brand style",{cond:true}),
+          mk("plat-extensions","File extensions",{value:"list"}),
+          mk("plat-folders","Folder names",{value:"list"}),
+          mk("plat-emulator","Emulator",{value:"current/None"}),
+          mk("plat-resetemu","Reset emulator to automatic",{cond:true}),
+          mk("plat-hidden","Hidden in library",{value:"On/Off"}),
+          mk("plat-earlier","Move earlier",{}),
+          mk("plat-later","Move later",{}),
+          mk("plat-delete","Delete platform",{destructive:true,cond:true}),
+          mk("plat-rescan","Rescan ROMs to apply",{cond:true}),
+          mk("plat-back2","Back",{}),
+        ]},
+      ]},
+      { id:"tabs", label:"Library pills (tabs)", sections:[
+        { header:null, items:[
+          mk("tabs-list","<each tab>",{value:"Hidden/Shown, click to toggle"}),
+          mk("tabs-back","Back",{}),
+        ]},
+      ]},
+      { id:"romfolders", label:"ROM folders", sections:[
+        { header:null, items:[
+          mk("rf-list","<each folder>",{value:"Remove"}),
+          mk("rf-choose","+ Choose ROMs folder",{}),
+          mk("rf-rescan","Rescan now",{}),
+          mk("rf-back","Back",{}),
+        ]},
+      ]},
+      { id:"hidden", label:"Hidden items", sections:[
+        { header:null, items:[
+          mk("hid-list","<each hidden item>",{value:"Everywhere/Home, click to unhide"}),
+          mk("hid-back","Back",{}),
+        ]},
+      ]},
+      { id:"ledcal", label:"LED calibration menu", sections:[
+        { header:null, items:[
+          mk("lc-import","Import from LED Calibrator",{}),
+          mk("lc-clear","Clear calibration",{destructive:true,cond:true}),
+          mk("lc-back","Back",{}),
+        ]},
+      ]},
+      { id:"apikey", label:"SteamGridDB API key menu", sections:[
+        { header:null, items:[
+          mk("ak-enter","Enter key / Replace key",{value:"Saved"}),
+          mk("ak-getkey","Get a key in the browser",{}),
+          mk("ak-remove","Remove key",{cond:true}),
+          mk("ak-back","Back",{}),
+        ]},
+      ]},
+      { id:"scrape", label:"Scrape artwork menu", sections:[
+        { header:null, items:[
+          mk("sc-stop","Stop / Keep going in background",{cond:true,value:"only while running"}),
+          mk("sc-fillmissing","Fill in missing artwork",{}),
+          mk("sc-replaceall","Replace all artwork",{}),
+          mk("sc-cancel","Cancel",{}),
+        ]},
+      ]},
+      { id:"gameartwork", label:"Per-game artwork menu", sections:[
+        { header:null, items:[
+          mk("ga-searchname","Search name",{value:"current search term"}),
+          mk("ga-matched","Matched game",{value:"Automatic or chosen match"}),
+          mk("ga-fetchall","Fetch all artwork",{}),
+          mk("ga-choosekind","Choose <kind>",{value:"repeated per art kind (cover, logo, etc.)"}),
+          mk("ga-fromfile","Cover from a file",{}),
+          mk("ga-remove","Remove artwork",{}),
+          mk("ga-status","<status line>",{cond:true}),
+          mk("ga-back","Back",{}),
+        ]},
+      ]},
+    ],
+  },
+};
+
+// ---------- State ----------
+const LS_KEY = "mist-menu-sorter-v1";
+let state = loadState();
+
+function freshState(){
+  const panels = {};
+  for (const pid in DATA){
+    const p = DATA[pid];
+    if (p.isGrouped){
+      panels[pid] = { groups: p.groups.map(g => ({ id:g.id, label:g.label,
+        sections: g.sections.map(s => ({ header:s.header, items: s.items.map(it => it.id) })) })) };
+    } else {
+      panels[pid] = { sections: p.sections.map(s => ({ header:s.header, items: s.items.map(it => it.id) })) };
+    }
+  }
+  return { panels, meta:{}, activeTab:Object.keys(DATA)[0], activeGroup:{} };
+}
+
+function itemLookup(){
+  const map = {};
+  for (const pid in DATA){
+    const p = DATA[pid];
+    const scan = (sections) => sections.forEach(s => s.items.forEach(it => map[it.id] = it));
+    if (p.isGrouped) p.groups.forEach(g => scan(g.sections));
+    else scan(p.sections);
+  }
+  return map;
+}
+const ITEMS = itemLookup();
+
+function loadState(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return freshState();
+    const parsed = JSON.parse(raw);
+    if (!parsed.panels) return freshState();
+    return parsed;
+  }catch(e){ return freshState(); }
+}
+function saveState(){
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }catch(e){}
+}
+
+// list of every (panel,group) pair -> for "move to" options
+function allLists(){
+  const out = [];
+  for (const pid in DATA){
+    const p = DATA[pid];
+    if (p.isGrouped){
+      state.panels[pid].groups.forEach(g => out.push({panel:pid, group:g.id, label:`${p.label} \u203a ${g.label}`}));
+    } else {
+      out.push({panel:pid, group:null, label:p.label});
+    }
+  }
+  return out;
+}
+
+function getSections(panel, group){
+  if (group) return state.panels[panel].groups.find(g => g.id===group).sections;
+  return state.panels[panel].sections;
+}
+
+function findItem(itemId){
+  for (const pid in DATA){
+    const p = DATA[pid];
+    if (p.isGrouped){
+      for (const g of state.panels[pid].groups){
+        for (const s of g.sections){
+          const i = s.items.indexOf(itemId);
+          if (i>-1) return {panel:pid, group:g.id, section:s, index:i};
+        }
+      }
+    } else {
+      for (const s of state.panels[pid].sections){
+        const i = s.items.indexOf(itemId);
+        if (i>-1) return {panel:pid, group:null, section:s, index:i};
+      }
+    }
+  }
+  return null;
+}
+
+function removeItem(itemId){
+  const loc = findItem(itemId);
+  if (!loc) return;
+  loc.section.items.splice(loc.index, 1);
+}
+
+function moveItemTo(itemId, panel, group){
+  removeItem(itemId);
+  const sections = getSections(panel, group);
+  sections[0].items.push(itemId);
+}
+
+// ---------- Rendering ----------
+const tabsEl = document.getElementById("tabs");
+const groupsEl = document.getElementById("groups");
+const contentEl = document.getElementById("content");
+
+function render(){
+  // tabs
+  tabsEl.innerHTML = "";
+  for (const pid in DATA){
+    const count = countItems(pid);
+    const b = document.createElement("button");
+    b.className = pid===state.activeTab ? "active":"";
+    b.innerHTML = `${DATA[pid].label}<span class="count">${count}</span>`;
+    b.onclick = () => { state.activeTab = pid; saveState(); render(); };
+    tabsEl.appendChild(b);
+  }
+
+  // groups row (if grouped panel)
+  groupsEl.innerHTML = "";
+  const panel = DATA[state.activeTab];
+  if (panel.isGrouped){
+    groupsEl.style.display = "flex";
+    const activeG = state.activeGroup[state.activeTab] || panel.groups[0].id;
+    state.activeGroup[state.activeTab] = activeG;
+    panel.groups.forEach(g => {
+      const b = document.createElement("button");
+      b.className = g.id===activeG ? "active":"";
+      b.textContent = g.label;
+      b.onclick = () => { state.activeGroup[state.activeTab] = g.id; saveState(); render(); };
+      groupsEl.appendChild(b);
+    });
+  } else {
+    groupsEl.style.display = "none";
+  }
+
+  // content
+  contentEl.innerHTML = "";
+  const group = panel.isGrouped ? state.activeGroup[state.activeTab] : null;
+  const sections = getSections(state.activeTab, group);
+  let any = false;
+  sections.forEach((sec, secIdx) => {
+    const h = document.createElement("div");
+    h.className = "section-head";
+    const htext = document.createElement("span");
+    htext.className = "htext";
+    htext.textContent = sec.header || "(untitled — click to name this section)";
+    htext.title = "Click to rename";
+    htext.onclick = () => renameHeading(sections, secIdx);
+    h.appendChild(htext);
+    const del = document.createElement("button");
+    del.textContent = "✕";
+    del.title = "Delete this section";
+    del.onclick = () => deleteHeading(sections, secIdx);
+    h.appendChild(del);
+    contentEl.appendChild(h);
+
+    const list = document.createElement("div");
+    list.className = "list";
+    list.dataset.panel = state.activeTab;
+    list.dataset.group = group || "";
+    list.dataset.secIdx = secIdx;
+    if (sec.items.length) any = true;
+    sec.items.forEach((itemId, idx) => {
+      list.appendChild(renderCard(itemId, sec, idx));
+    });
+    addDnd(list);
+    contentEl.appendChild(list);
+  });
+  if (!any){
+    const e = document.createElement("div");
+    e.className = "empty";
+    e.textContent = "Nothing here — everything's been moved out.";
+    contentEl.appendChild(e);
+  }
+  const addBtn = document.createElement("button");
+  addBtn.className = "addheading";
+  addBtn.textContent = "+ Add a heading / section here";
+  addBtn.onclick = () => addHeading(sections);
+  contentEl.appendChild(addBtn);
+}
+
+function addHeading(sections){
+  const name = prompt("Name for the new section/heading:", "New section");
+  if (name === null) return;
+  sections.push({ header: name.trim() || "New section", items: [] });
+  saveState();
+  render();
+}
+
+function renameHeading(sections, secIdx){
+  const sec = sections[secIdx];
+  const name = prompt("Rename this section:", sec.header || "");
+  if (name === null) return;
+  sec.header = name.trim() || null;
+  saveState();
+  render();
+}
+
+function deleteHeading(sections, secIdx){
+  if (sections.length <= 1){
+    alert("This is the only section here — nothing to merge it into.");
+    return;
+  }
+  const sec = sections[secIdx];
+  if (sec.items.length){
+    if (!confirm(`"${sec.header || "This section"}" has ${sec.items.length} item(s). Move them into the ${secIdx===0 ? "next":"previous"} section and delete this heading?`)) return;
+    const target = sections[secIdx === 0 ? 1 : secIdx - 1];
+    target.items = secIdx === 0 ? sec.items.concat(target.items) : target.items.concat(sec.items);
+  }
+  sections.splice(secIdx, 1);
+  saveState();
+  render();
+}
+
+function countItems(pid){
+  const p = state.panels[pid];
+  let n = 0;
+  const count = (sections) => sections.forEach(s => n += s.items.length);
+  if (DATA[pid].isGrouped) p.groups.forEach(g => count(g.sections));
+  else count(p.sections);
+  return n;
+}
+
+function renderCard(itemId, sec, idx){
+  const def = ITEMS[itemId] || {label:itemId};
+  const meta = state.meta[itemId] || {};
+  const card = document.createElement("div");
+  card.className = "card" + (meta.cut ? " cut":"");
+  card.draggable = true;
+  card.dataset.itemId = itemId;
+
+  const handle = document.createElement("div");
+  handle.className = "handle";
+  handle.textContent = "⠿";
+  card.appendChild(handle);
+
+  const body = document.createElement("div");
+  body.className = "body";
+  const row1 = document.createElement("div");
+  row1.className = "row1";
+  const label = document.createElement("span");
+  label.className = "label";
+  label.textContent = def.label;
+  row1.appendChild(label);
+  if (def.destructive){
+    const b = document.createElement("span"); b.className="badge destructive"; b.textContent="!"; b.title="Destructive action — shown in red in-app";
+    row1.appendChild(b);
+  }
+  if (def.cond){
+    const b = document.createElement("span"); b.className="badge cond"; b.textContent="?"; b.title="Only shown conditionally";
+    row1.appendChild(b);
+  }
+  if (def.dup){
+    const b = document.createElement("span"); b.className="badge dup"; b.textContent="⇄"; b.title="Possible duplicate: "+def.dup;
+    row1.appendChild(b);
+  }
+  if (def.value){
+    const v = document.createElement("span"); v.className="value"; v.textContent = def.value;
+    row1.appendChild(v);
+  }
+  body.appendChild(row1);
+
+  const note = document.createElement("input");
+  note.className = "note";
+  note.placeholder = "note (e.g. \"merge with X\", \"rename\", \"move under Theme\")…";
+  note.value = meta.note || "";
+  note.oninput = () => { setMeta(itemId, {note: note.value}); };
+  body.appendChild(note);
+  card.appendChild(body);
+
+  const ctrls = document.createElement("div");
+  ctrls.className = "ctrls";
+
+  const up = document.createElement("button"); up.textContent="↑"; up.title="Move up";
+  up.onclick = () => { reorderWithin(sec, idx, -1); };
+  const down = document.createElement("button"); down.textContent="↓"; down.title="Move down";
+  down.onclick = () => { reorderWithin(sec, idx, 1); };
+  const cut = document.createElement("button"); cut.textContent="✕"; cut.title="Mark as clutter to cut";
+  if (meta.cut) cut.classList.add("active-cut");
+  cut.onclick = () => { setMeta(itemId, {cut: !meta.cut}); render(); };
+
+  const moveSel = document.createElement("select");
+  moveSel.className = "moveto";
+  const optNone = document.createElement("option"); optNone.textContent = "move to…"; optNone.value="";
+  moveSel.appendChild(optNone);
+  allLists().forEach(l => {
+    if (l.panel === state.activeTab && l.group === (state.activeTab===state.activeTab && (DATA[state.activeTab].isGrouped ? state.activeGroup[state.activeTab] : null))) return;
+    const o = document.createElement("option");
+    o.value = JSON.stringify({panel:l.panel, group:l.group});
+    o.textContent = l.label;
+    moveSel.appendChild(o);
+  });
+  moveSel.onchange = () => {
+    if (!moveSel.value) return;
+    const target = JSON.parse(moveSel.value);
+    moveItemTo(itemId, target.panel, target.group);
+    saveState();
+    render();
+    toast(`Moved "${def.label}" to ${DATA[target.panel].label}${target.group ? " › "+ (state.panels[target.panel].groups.find(g=>g.id===target.group)||{}).label : ""}`);
+  };
+
+  ctrls.appendChild(up); ctrls.appendChild(down); ctrls.appendChild(cut); ctrls.appendChild(moveSel);
+  card.appendChild(ctrls);
+
+  return card;
+}
+
+function setMeta(itemId, patch){
+  state.meta[itemId] = Object.assign({}, state.meta[itemId]||{}, patch);
+  saveState();
+}
+
+function reorderWithin(sec, idx, dir){
+  const j = idx + dir;
+  if (j < 0 || j >= sec.items.length) return;
+  const tmp = sec.items[idx];
+  sec.items[idx] = sec.items[j];
+  sec.items[j] = tmp;
+  saveState();
+  render();
+}
+
+// ---------- Drag and drop (reorder within a list) ----------
+let dragItemId = null;
+function addDnd(listEl){
+  listEl.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    listEl.classList.add("dragover");
+  });
+  listEl.addEventListener("dragleave", () => listEl.classList.remove("dragover"));
+  listEl.addEventListener("drop", (e) => {
+    e.preventDefault();
+    listEl.classList.remove("dragover");
+    if (!dragItemId) return;
+    const targetSections = getSections(listEl.dataset.panel, listEl.dataset.group || null);
+    const targetSec = targetSections[parseInt(listEl.dataset.secIdx, 10)];
+    const loc = findItem(dragItemId);
+    if (!loc) return;
+    const sameSection = loc.section === targetSec;
+    const fromIdx = loc.index;
+    const after = findDropIndex(listEl, e.clientY);
+    loc.section.items.splice(fromIdx, 1);
+    let insertAt = after;
+    if (sameSection && fromIdx < after) insertAt -= 1;
+    targetSec.items.splice(insertAt, 0, dragItemId);
+    saveState();
+    render();
+  });
+  Array.from(listEl.children).forEach(card => {
+    card.addEventListener("dragstart", () => {
+      dragItemId = card.dataset.itemId;
+      card.classList.add("dragging");
+    });
+    card.addEventListener("dragend", () => {
+      card.classList.remove("dragging");
+      dragItemId = null;
+    });
+  });
+}
+function findDropIndex(listEl, y){
+  const cards = Array.from(listEl.querySelectorAll(".card"));
+  for (let i=0;i<cards.length;i++){
+    const r = cards[i].getBoundingClientRect();
+    if (y < r.top + r.height/2) return i;
+  }
+  return cards.length;
+}
+
+// ---------- Toast ----------
+let toastTimer;
+function toast(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+// ---------- Export ----------
+document.getElementById("btnExport").onclick = () => {
+  const lines = [];
+  lines.push("MIST MENU PLAN");
+  lines.push("==============");
+  lines.push("");
+  for (const pid in DATA){
+    const p = DATA[pid];
+    lines.push(p.label.toUpperCase());
+    lines.push("-".repeat(p.label.length));
+    const dumpSections = (sections, indent) => {
+      sections.forEach(s => {
+        if (s.header) lines.push(indent + "# " + s.header);
+        s.items.forEach(itemId => {
+          const def = ITEMS[itemId] || {label:itemId};
+          const meta = state.meta[itemId] || {};
+          let line = indent + "- " + def.label;
+          if (meta.cut) line += "   [CUT]";
+          if (meta.note) line += `   (note: ${meta.note})`;
+          lines.push(line);
+        });
+      });
+    };
+    if (p.isGrouped){
+      state.panels[pid].groups.forEach(g => {
+        lines.push("  ## " + g.label);
+        dumpSections(g.sections, "    ");
+      });
+    } else {
+      dumpSections(state.panels[pid].sections, "  ");
+    }
+    lines.push("");
+  }
+  const text = lines.join("\n");
+  const box = document.getElementById("exportBox");
+  box.value = text;
+  box.style.display = "block";
+  document.getElementById("btnCopy").style.display = "inline-block";
+};
+
+document.getElementById("btnCopy").onclick = async () => {
+  const box = document.getElementById("exportBox");
+  try{
+    await navigator.clipboard.writeText(box.value);
+    toast("Copied — paste it back to Claude.");
+  }catch(e){
+    box.select();
+    toast("Couldn't auto-copy — text is selected, press Ctrl/Cmd+C.");
+  }
+};
+
+document.getElementById("btnReset").onclick = () => {
+  if (!confirm("Reset every move, cut and note back to the original menu layout?")) return;
+  state = freshState();
+  saveState();
+  render();
+  toast("Reset to the original layout.");
+};
+
+render();
+</script>
+</body>
+</html>

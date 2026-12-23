@@ -3,3 +3,7 @@
 # Android runs these; Windows line endings would break them.
 *.sh text eol=lf
 module/files/module.prop text eol=lf
+# Binary assets git's text heuristic can misdetect (e.g. a zip with stored/uncompressed entries).
+*.apk -text -diff
+*.zip -text -diff
+*.idc -text -diff

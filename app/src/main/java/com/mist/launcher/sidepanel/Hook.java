@@ -11,6 +11,7 @@ import android.os.Looper;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.WindowManager;
 
 import java.lang.reflect.Field;
@@ -76,6 +77,11 @@ public class Hook implements IXposedHookLoadPackage {
         }
         try {
             watchStatusBar(p.classLoader);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+        try {
+            hideKeyguardStatusBar(p.classLoader);
         } catch (Throwable t) {
             XposedBridge.log(t);
         }
@@ -204,6 +210,40 @@ public class Hook implements IXposedHookLoadPackage {
                 }
             }
         });
+    }
+
+    /**
+     * The lock screen's own slim status row, a separate view from the one {@link #hideStatusBar}
+     * reaches: hidden the same way, with Mist's pill shown in its place whenever Android would have
+     * shown this one, so the lock screen matches everywhere else instead of drawing its own.
+     */
+    private void hideKeyguardStatusBar(ClassLoader cl) throws ClassNotFoundException {
+        Class<?> view = Class.forName(SYSUI + ".statusbar.phone.KeyguardStatusBarView", false, cl);
+        XposedBridge.hookAllMethods(view, "onDraw", new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                param.setResult(null);
+            }
+        });
+        // The view's own visibility toggles with animations the keyguard runs while already showing;
+        // whether it is attached to a window at all is what actually tracks the lock screen being up.
+        XposedBridge.hookAllMethods(view, "onAttachedToWindow", keyguardShown(true));
+        XposedBridge.hookAllMethods(view, "onDetachedFromWindow", keyguardShown(false));
+    }
+
+    private static XC_MethodHook keyguardShown(boolean show) {
+        return new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                try {
+                    View v = (View) param.thisObject;
+                    v.getContext().sendBroadcast(new Intent(StatusPill.ACTION).setPackage("com.mist.launcher")
+                            .putExtra("show", show).addFlags(Intent.FLAG_RECEIVER_FOREGROUND));
+                } catch (Throwable t) {
+                    XposedBridge.log(t);
+                }
+            }
+        };
     }
 
     /** Shows the panel's volume pop-up whenever SystemUI is asked to show its own. */

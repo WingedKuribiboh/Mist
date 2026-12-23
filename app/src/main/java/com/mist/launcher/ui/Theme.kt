@@ -22,6 +22,8 @@ object Palette {
     val accentDeep: Color get() = Color(accentColor.deep)
     val text = Color(0xFFE8EEF3)
     val dim = Color(0xFF8F98A0)
+    /** Destructive actions: uninstalling, deleting a file. */
+    val danger = Color(0xFFE5484D)
 }
 
 @Composable

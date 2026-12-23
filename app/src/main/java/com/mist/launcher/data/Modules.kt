@@ -18,6 +18,10 @@ object Modules {
     private const val CLI = "/data/adb/lspd/cli"
     private const val SWITCHER_PERMISSION = "android.permission.STATUS_BAR"
 
+    /** One overlay per accent color, in each of normal and OLED; theme-sync.sh enables whichever matches. */
+    private val THEME_OVERLAYS = listOf("5EE6D6", "66C0F4", "8BE36B", "C49BFF", "F2F5F8", "FF7A7A", "FF8AC9", "FFB066", "FFE066")
+        .flatMap { c -> listOf("normal", "oled").map { "MistTheme_c${c}_$it.apk" } }
+
     /** The system module is built for this release of Android and no other. */
     val systemSupported get() = Build.VERSION.SDK_INT == 33
 
@@ -99,11 +103,18 @@ object Modules {
                 "module.prop",
                 "post-fs-data.sh",
                 "service.sh",
+                "lights.sh",
+                "bootanim-sync.sh",
+                "theme-sync.sh",
+                "changed.sh",
                 "system/system_ext/etc/permissions/privapp-permissions-mist.xml",
                 "system/product/overlay/MistRecentsOverlay.apk",
                 "system/product/overlay/RoundedCornersOverlay.apk",
                 "system/product/overlay/RoundedCornersSystemUI.apk",
-            ).forEach { add(it, context.assets.open(it)) }
+                "system/product/overlay/ScreenFadeOverlay.apk",
+                "system/product/media/bootanimation.zip",
+                "system/usr/idc/Vendor_2022_Product_3002.idc",
+            ).plus(THEME_OVERLAYS.map { "system/product/overlay/$it" }).forEach { add(it, context.assets.open(it)) }
             add("system/system_ext/priv-app/Mist/Mist.apk", File(context.applicationInfo.sourceDir).inputStream())
         }
         return zip

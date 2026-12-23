@@ -11,13 +11,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mist.launcher.data.*
+import com.mist.launcher.ui.Entry
 import com.mist.launcher.ui.Overlay
 import com.mist.launcher.ui.confirm
+import com.mist.launcher.ui.menu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -495,10 +498,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---- developer tools ----
 
     private val ledcalId = "com.mist.ledcal"
-    private val keyboardId = "com.mist.keyboard"
 
     fun ledcalInstalled() = context.packageManager.getLaunchIntentForPackage(ledcalId) != null
-    fun keyboardInstalled() = context.packageManager.getLaunchIntentForPackage(keyboardId) != null
 
     /** Opens it if it is already on the device, else installs the copy bundled inside Mist first. */
     private fun openOrInstall(installed: Boolean, id: String, name: String, version: String, asset: String) {
@@ -521,17 +522,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openOrInstallLedcal() = openOrInstall(ledcalInstalled(), ledcalId, "LED Calibrator", "1.0", "devtools/ledcal.apk")
 
-    /** Opens its own setup screen, since that already walks through turning it on and switching to it. */
-    fun openOrInstallKeyboard() = openOrInstall(keyboardInstalled(), keyboardId, "Mist Keyboard", "0.1", "devtools/keyboard.apk")
+    /** Mist Keyboard is built into Mist itself; Android stores a chosen input method as this flattened form. */
+    private val keyboardComponent get() = "${context.packageName}/${context.packageName}.keyboard.MistIme"
 
     fun keyboardEnabled(): Boolean {
         val imm = context.getSystemService(android.view.inputmethod.InputMethodManager::class.java) ?: return false
-        return imm.enabledInputMethodList.any { it.packageName == keyboardId }
+        return imm.enabledInputMethodList.any { it.packageName == context.packageName && it.serviceName.endsWith(".keyboard.MistIme") }
     }
 
     fun keyboardIsDefault(): Boolean {
         val id = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD)
-        return id?.startsWith(keyboardId) == true
+        return id == keyboardComponent
     }
 
     fun openKeyboardSettings() = start(Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS))?.let(::toast)
@@ -651,14 +652,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val all = tabs
         val index = all.indexOfFirst { it.key == currentTab.key }
         parkFocus?.invoke()
-        tabKey = all[(index + step + all.size) % all.size].key
+        selectTab(all[(index + step + all.size) % all.size].key)
         focusedKey = null
         focusedOptions = null
         requestFocus()
     }
 
-    fun shownItems(): List<Item> {
-        val tab = currentTab
+    /** Changes the current tab, and the hero background with it right away, rather than waiting for the
+     * grid to scroll and focus to land on the new tab's first tile. */
+    fun selectTab(key: String) {
+        tabKey = key
+        val tab = tabs.firstOrNull { it.key == key } ?: return
+        highlightId = shownItems(tab).firstOrNull()?.id
+    }
+
+    /** [tab] defaults to the current one; a specific tab can be asked for too, e.g. to preview the next page. */
+    fun shownItems(tab: Tab = currentTab): List<Item> {
         val filtered = libraryItems.filter {
             val inTab = when (tab) {
                 Tab.All -> true
@@ -859,12 +868,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun gnItemId(game: com.mist.launcher.data.SteamGame) =
         if (game.source == "STEAM" && game.exe.isEmpty()) "steam:${game.appId}" else "gn:${game.source.lowercase()}:${game.appId}:${game.exe.hashCode()}"
 
-    fun removeGnGame(game: com.mist.launcher.data.SteamGame) {
-        val id = gnItemId(game)
-        data.meta[id]?.let { m -> SteamGridDb.Kind.entries.forEach { artwork.discard(m.art(it)) } }
-        update { d -> d.copy(steamGames = d.steamGames.filterNot { gnItemId(it) == id }, meta = d.meta - id) }
-    }
-
     /** Deletes the ROM file itself through the folder access Mist already has. Not what a .cue, .gdi or .m3u points to. */
     fun deleteRom(item: Item) {
         val rom = item.rom ?: return
@@ -967,6 +970,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun play(item: Item) {
+        if (canAutoSyncSave(item) && data.settings.syncOnLaunch) {
+            autoDownloadThenPlay(item) { launchNow(item) }
+        } else {
+            launchNow(item)
+        }
+    }
+
+    private fun launchNow(item: Item) {
         val error = if (item.gn != null) {
             openInGameNative(item.gn)
         } else if (item.rom != null) {
@@ -982,7 +993,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             editMeta(item.id) { copy(lastPlayed = System.currentTimeMillis(), playCount = playCount + 1) }
             announcePlaying(item, resolvedPackage(item))
+            if (canAutoSyncSave(item) && data.settings.syncOnExit) pendingAutoUpload = item.id
         }
+    }
+
+    private var pendingAutoUpload: String? = null
+
+    /** Called whenever Mist comes back to the front; uploads the save for whatever was last launched with
+     * "Upload save on exit" on. Only fires once per launch, since it clears the pending id as it reads it. */
+    fun checkAutoUploadOnResume() {
+        val id = pendingAutoUpload ?: return
+        pendingAutoUpload = null
+        item(id)?.let { autoUploadAfterPlay(it) }
     }
 
     /** Which installed package playing this item actually opens, the same way for the index below. */
@@ -1112,6 +1134,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         "Nothing on this device can open that."
     }
 
+    /** Like [start], but without the launch-tile zoom: for a system dialog (uninstall, app info), not a game. */
+    fun startPlain(intent: Intent): String? = try {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        null
+    } catch (e: Exception) {
+        "Nothing on this device can open that."
+    }
+
     fun editMeta(id: String, change: Meta.() -> Meta) =
         update { it.copy(meta = it.meta + (id to (it.meta[id] ?: Meta()).change())) }
 
@@ -1168,6 +1198,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val id = coverTarget ?: return
         context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         editMeta(id) { copy(cover = uri.toString()) }
+    }
+
+    var openLedCalPicker: () -> Unit = {}
+
+    /** Reads a LED Calibrator export (its own "ledcal-1" JSON) and keeps just its per-stick correction. */
+    fun onLedCalPicked(uri: Uri) {
+        val outcome = runCatching {
+            val text = context.contentResolver.openInputStream(uri)!!.use { it.bufferedReader().readText() }
+            val root = org.json.JSONObject(text)
+            if (root.optString("format") != "ledcal-1") error("Not a LED Calibrator export.")
+            val suggested = root.getJSONObject("suggested")
+            suggested.getJSONObject("left").toString() to suggested.getJSONObject("right").toString()
+        }
+        outcome.onSuccess { (left, right) ->
+            settings { copy(ledCalLeft = left, ledCalRight = right) }
+            toast("LED calibration imported.")
+        }.onFailure { toast(it.message ?: "Couldn't read that file.") }
     }
 
     /** Forgets the folder and hands Android's access to it back. */
@@ -1227,6 +1274,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Downloads still to finish, running or waiting. */
     val pendingDownloads get() = downloads.count { it.state == Download.State.QUEUED || it.state == Download.State.ACTIVE }
+    val pendingAnyDownload get() = pendingDownloads + pendingFirmware
 
         val rommConfigured get() = data.settings.rommUrl.isNotBlank() && data.settings.rommUser.isNotBlank()
 
@@ -1254,8 +1302,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (worker?.isActive != true) worker = viewModelScope.launch { runDownloads() }
     }
 
+    /** How many of the queues (games, firmware) currently want the shared download notification up. */
+    private var activeDownloadWorkers = 0
+
+    private fun beginDownloadService() {
+        if (activeDownloadWorkers++ == 0) DownloadService.start(context)
+    }
+
+    private fun endDownloadService() {
+        if (--activeDownloadWorkers <= 0) {
+            activeDownloadWorkers = 0
+            DownloadService.stop(context)
+        }
+    }
+
     private suspend fun runDownloads() {
-        DownloadService.start(context)
+        beginDownloadService()
         try {
             while (true) {
                 val next = downloads.firstOrNull { it.state == Download.State.QUEUED } ?: break
@@ -1275,7 +1337,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 next.speed = 0
             }
         } finally {
-            DownloadService.stop(context)
+            endDownloadService()
         }
     }
 
@@ -1362,9 +1424,229 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         downloads.removeAll { it.state == Download.State.DONE || it.state == Download.State.FAILED }
     }
 
+    /** Moves a still-queued download ahead of the ones before it, so it comes up sooner. */
+    fun moveDownloadUp(d: Download) {
+        if (d.state != Download.State.QUEUED) return
+        val i = downloads.indexOf(d)
+        var j = i - 1
+        while (j >= 0 && downloads[j].state != Download.State.QUEUED) j--
+        if (j < 0) return
+        downloads.removeAt(i)
+        downloads.add(j, d)
+    }
+
+    fun retryDownload(d: Download) {
+        if (d.state != Download.State.FAILED) return
+        d.error = ""
+        d.done = 0
+        d.state = Download.State.QUEUED
+        if (worker?.isActive != true) worker = viewModelScope.launch { runDownloads() }
+    }
+
+    // ---- RomM BIOS and firmware ----
+
+    var openBiosFolderPicker: () -> Unit = {}
+
+    fun onBiosFolderPicked(uri: Uri) {
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        settings { copy(biosFolder = uri.toString()) }
+    }
+
+    var openSavesFolderPicker: () -> Unit = {}
+
+    /** Structured the same way as the ROMs folder: one subfolder per platform, named by its id ("gb", "nds", ...). */
+    fun onSavesFolderPicked(uri: Uri) {
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        settings { copy(savesFolder = uri.toString()) }
+    }
+
+    /** One BIOS or firmware download, the same shape as the game queue but kept separate: usually one or two
+     * small files at a time, going to their own folder rather than beside any one platform's ROMs. */
+    class FirmwareDownload(val firmware: Romm.Firmware) {
+        enum class State { QUEUED, ACTIVE, DONE, FAILED }
+
+        var state by mutableStateOf(State.QUEUED)
+        var done by mutableLongStateOf(0L)
+        var total by mutableLongStateOf(firmware.sizeBytes)
+        var speed by mutableLongStateOf(0L)
+        var error by mutableStateOf("")
+        @Volatile var cancelled = false
+        val percent get() = if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else -1
+    }
+
+    val firmwareDownloads = mutableStateListOf<FirmwareDownload>()
+    private var firmwareWorker: Job? = null
+    val pendingFirmware get() = firmwareDownloads.count { it.state == FirmwareDownload.State.QUEUED || it.state == FirmwareDownload.State.ACTIVE }
+
+    fun downloadFirmware(fw: Romm.Firmware) {
+        if (data.settings.biosFolder.isEmpty()) {
+            toast("Choose a BIOS folder in Settings first.")
+            return
+        }
+        if (firmwareDownloads.any { it.firmware.id == fw.id && (it.state == FirmwareDownload.State.QUEUED || it.state == FirmwareDownload.State.ACTIVE) }) {
+            toast("${fw.fileName} is already in the queue.")
+            return
+        }
+        firmwareDownloads.removeAll { it.firmware.id == fw.id }
+        firmwareDownloads.add(FirmwareDownload(fw))
+        requestNotifications()
+        toast("Downloading ${fw.fileName}")
+        if (firmwareWorker?.isActive != true) firmwareWorker = viewModelScope.launch { runFirmwareDownloads() }
+    }
+
+    private suspend fun runFirmwareDownloads() {
+        beginDownloadService()
+        try {
+            while (true) {
+                val next = firmwareDownloads.firstOrNull { it.state == FirmwareDownload.State.QUEUED } ?: break
+                next.state = FirmwareDownload.State.ACTIVE
+                val job = viewModelScope.launch { runCatching { fetchFirmware(next) } }
+                var ticks = 0
+                while (job.isActive) {
+                    kotlinx.coroutines.delay(500)
+                    val more = pendingFirmware - 1
+                    if (++ticks % 2 == 0) {
+                        val text = "${next.firmware.fileName}  ${if (next.percent >= 0) "${next.percent}%" else ""}  ${formatSpeed(next.speed)}" +
+                            if (more > 0) "  (+$more queued)" else ""
+                        DownloadService.update(context, text, next.percent)
+                    }
+                }
+                job.join()
+                if (next.state == FirmwareDownload.State.ACTIVE) {
+                    next.state = FirmwareDownload.State.FAILED
+                    if (next.error.isEmpty()) next.error = "Cancelled"
+                }
+                next.speed = 0
+            }
+        } finally {
+            endDownloadService()
+        }
+    }
+
+    private suspend fun fetchFirmware(d: FirmwareDownload) {
+        val folder = data.settings.biosFolder
+        val client = romm()
+        val outcome = runCatching {
+            withContext(Dispatchers.IO) {
+                val resolver = context.contentResolver
+                val tree = Uri.parse(folder)
+                val rootDoc = android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                    tree, android.provider.DocumentsContract.getTreeDocumentId(tree),
+                )
+                // Replaces a stale copy instead of letting the picker's own folder end up with "file (1)".
+                childNamed(rootDoc, tree, d.firmware.fileName)
+                    ?.let { runCatching { android.provider.DocumentsContract.deleteDocument(resolver, it) } }
+                val file = android.provider.DocumentsContract.createDocument(
+                    resolver, rootDoc, "application/octet-stream", d.firmware.fileName,
+                ) ?: error("Can't write to the BIOS folder. Remove it and add it again in Settings.")
+                try {
+                    resolver.openOutputStream(file)!!.use { out ->
+                        var lastTime = System.nanoTime()
+                        var lastBytes = 0L
+                        client.downloadFirmware(d.firmware, out) { done, total ->
+                            d.done = done
+                            if (total > 0) d.total = total
+                            val now = System.nanoTime()
+                            if (now - lastTime > 700_000_000L) {
+                                val instant = (done - lastBytes) * 1_000_000_000L / (now - lastTime)
+                                d.speed = if (d.speed == 0L) instant else (d.speed * 6 + instant * 4) / 10
+                                lastTime = now
+                                lastBytes = done
+                            }
+                            !d.cancelled
+                        }
+                    }
+                } catch (e: Exception) {
+                    runCatching { android.provider.DocumentsContract.deleteDocument(resolver, file) }
+                    throw e
+                }
+            }
+        }
+        d.speed = 0
+        outcome.onSuccess {
+            d.state = FirmwareDownload.State.DONE
+            toast("Downloaded ${d.firmware.fileName}")
+        }.onFailure {
+            if (it is CancellationException) {
+                firmwareDownloads.remove(d)
+                return
+            } else {
+                d.error = it.message ?: "Download failed."
+                toast("${d.firmware.fileName}: ${d.error}")
+            }
+            d.state = FirmwareDownload.State.FAILED
+        }
+    }
+
+    /** Cancels the running download or takes a waiting one out of the queue. */
+    fun cancelFirmwareDownload(d: FirmwareDownload) {
+        when (d.state) {
+            FirmwareDownload.State.ACTIVE -> {
+                d.cancelled = true
+                toast("Cancelling ${d.firmware.fileName}…")
+            }
+            else -> firmwareDownloads.remove(d)
+        }
+    }
+
+    fun clearFinishedFirmware() {
+        firmwareDownloads.removeAll { it.state == FirmwareDownload.State.DONE || it.state == FirmwareDownload.State.FAILED }
+    }
+
+    fun moveFirmwareUp(d: FirmwareDownload) {
+        if (d.state != FirmwareDownload.State.QUEUED) return
+        val i = firmwareDownloads.indexOf(d)
+        var j = i - 1
+        while (j >= 0 && firmwareDownloads[j].state != FirmwareDownload.State.QUEUED) j--
+        if (j < 0) return
+        firmwareDownloads.removeAt(i)
+        firmwareDownloads.add(j, d)
+    }
+
+    fun retryFirmwareDownload(d: FirmwareDownload) {
+        if (d.state != FirmwareDownload.State.FAILED) return
+        d.error = ""
+        d.done = 0
+        d.state = FirmwareDownload.State.QUEUED
+        if (firmwareWorker?.isActive != true) firmwareWorker = viewModelScope.launch { runFirmwareDownloads() }
+    }
+
+    /** Null while loading, empty on failure (or a server with none), otherwise what the server listed. */
+    var rommPlatforms by mutableStateOf<List<Romm.Platform>?>(null)
+        private set
+    private var rommPlatformsLoading = false
+
+    fun loadRommPlatforms() {
+        if (rommPlatformsLoading || rommPlatforms != null) return
+        rommPlatformsLoading = true
+        val client = romm()
+        viewModelScope.launch {
+            rommPlatforms = withContext(Dispatchers.IO) { runCatching { client.platforms() }.getOrDefault(emptyList()) }
+            rommPlatformsLoading = false
+        }
+    }
+
+    /** By platform id; missing means not yet asked for, null means still loading. */
+    val rommFirmware = mutableStateMapOf<Int, List<Romm.Firmware>?>()
+    private val rommFirmwareLoading = HashSet<Int>()
+
+    fun loadRommFirmware(platformId: Int) {
+        if (platformId in rommFirmwareLoading || rommFirmware.containsKey(platformId)) return
+        rommFirmwareLoading += platformId
+        rommFirmware[platformId] = null
+        val client = romm()
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { runCatching { client.firmware(platformId) }.getOrDefault(emptyList()) }
+            rommFirmware[platformId] = list
+            rommFirmwareLoading -= platformId
+        }
+    }
+
     /** After a download: match the new game on SteamGridDB by its RomM name and fetch its artwork. */
     private fun fetchArtFor(game: Romm.Game) {
         val item = allItems.firstOrNull { it.rom?.name.equals(game.fileName, ignoreCase = true) } ?: return
+        // Remembered so a later save sync knows which RomM rom this local item came from.
+        if (item.meta.rommId != game.id) editMeta(item.id) { copy(rommId = game.id) }
         if (apiKey.isEmpty()) {
             toast("Add a SteamGridDB key in Settings to get artwork for new downloads.")
             return
@@ -1373,6 +1655,285 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // RomM's title is cleaner than the file name, so search with it.
         if (item.meta.searchName.isNullOrEmpty()) editMeta(item.id) { copy(searchName = game.name) }
         autoArt(item.id)
+    }
+
+    private class LocalSave(val uri: Uri, val name: String, val modified: Long)
+
+    /** A file under a saves-folder tree whose name, minus extension, matches [baseName] (the rom's own base name). */
+    private fun findSaveFile(parentDoc: Uri, tree: Uri, baseName: String): LocalSave? {
+        val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+            tree, android.provider.DocumentsContract.getDocumentId(parentDoc),
+        )
+        return context.contentResolver.query(
+            children,
+            arrayOf(
+                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            ),
+            null, null, null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(1)
+                if (name.substringBeforeLast('.').equals(baseName, ignoreCase = true)) {
+                    return LocalSave(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), name, c.getLong(2))
+                }
+            }
+            null
+        }
+    }
+
+    /** RomM only accepts a device id it issued itself, so this registers once (not a locally made-up id). */
+    private fun ensureDeviceId(client: Romm): String {
+        data.settings.deviceId.ifEmpty { null }?.let { return it }
+        val id = client.registerDevice("Mist (${android.os.Build.MODEL})")
+        settings { copy(deviceId = id) }
+        return id
+    }
+
+    /** The saves folder's own subfolder for [platformId], the same layout the ROMs folder uses; created if missing. */
+    private fun platformSaveFolder(tree: Uri, platformId: String): Uri {
+        val rootDoc = android.provider.DocumentsContract.buildDocumentUriUsingTree(
+            tree, android.provider.DocumentsContract.getTreeDocumentId(tree),
+        )
+        return childNamed(rootDoc, tree, platformId) ?: android.provider.DocumentsContract.createDocument(
+            context.contentResolver, rootDoc, android.provider.DocumentsContract.Document.MIME_TYPE_DIR, platformId,
+        ) ?: error("Can't write to the saves folder. Remove it and add it again in Settings.")
+    }
+
+    /**
+     * Offers to sync [item]'s save with RomM, in whichever direction looks right: lets the user pick
+     * rather than deciding for them, since a wrong guess would silently overwrite real progress.
+     * A game Mist did not itself download from RomM has no rom id yet; this looks one up by file name
+     * first, so a locally-scanned ROM that also happens to sit on the server can still be linked and synced.
+     * When RomM doesn't have it at all, offers to upload the ROM file itself so a link becomes possible.
+     */
+    fun syncSave(item: Item) {
+        val fileName = item.rom?.name
+        if (fileName == null) {
+            toast("Only ROMs can sync a save with RomM.")
+            return
+        }
+        val root = data.settings.savesFolder
+        if (root.isEmpty()) {
+            toast("Set a saves folder in Settings first.")
+            return
+        }
+        val baseName = fileName.substringBeforeLast('.')
+        viewModelScope.launch {
+            val client = romm()
+            var romId = item.meta.rommId
+            if (romId == 0) {
+                val match = withContext(Dispatchers.IO) {
+                    runCatching { client.games(null, null, baseName, 0, 25, false).firstOrNull { it.fileName.equals(fileName, ignoreCase = true) } }
+                }.getOrElse {
+                    toast("Couldn't search RomM: ${it.message}")
+                    return@launch
+                }
+                if (match == null) {
+                    confirm("${item.title} isn't on RomM yet. Upload its ROM file there now, so its save can sync?", "Upload") {
+                        uploadRomThenOfferSync(item, client, baseName)
+                    }
+                    return@launch
+                }
+                romId = match.id
+                editMeta(item.id) { copy(rommId = romId) }
+            }
+            offerSyncChoice(item, client, romId, baseName, root)
+        }
+    }
+
+    private fun uploadRomThenOfferSync(item: Item, client: Romm, baseName: String) {
+        viewModelScope.launch {
+            val platformRommId = withContext(Dispatchers.IO) {
+                runCatching { client.platforms().firstOrNull { it.slug.equals(item.platform.id, ignoreCase = true) }?.id }
+            }.getOrNull()
+            if (platformRommId == null) {
+                toast("RomM doesn't have a platform matching ${item.platform.name}.")
+                return@launch
+            }
+            toast("Uploading ${item.title} to RomM\u2026")
+            val romId = withContext(Dispatchers.IO) { runCatching { uploadRomToRomM(item, client, platformRommId, baseName) } }
+                .getOrElse {
+                    toast("Upload failed: ${it.message}")
+                    return@launch
+                }
+            editMeta(item.id) { copy(rommId = romId) }
+            toast("Uploaded ${item.title} to RomM.")
+            offerSyncChoice(item, client, romId, baseName, data.settings.savesFolder)
+        }
+    }
+
+    /** Streams [item]'s ROM file to RomM in chunks; returns the new rom's id. */
+    private fun uploadRomToRomM(item: Item, client: Romm, platformRommId: Int, baseName: String): Int {
+        val uri = Uri.parse(item.rom!!.uri)
+        val fileName = item.rom.name
+        val size = context.contentResolver.query(uri, arrayOf(android.provider.DocumentsContract.Document.COLUMN_SIZE), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getLong(0) else -1 } ?: -1
+        if (size <= 0) error("Can't read this ROM's size.")
+        val chunkSize = 8 * 1024 * 1024
+        val totalChunks = ((size + chunkSize - 1) / chunkSize).toInt().coerceAtLeast(1)
+        val session = client.startRomUpload(platformRommId, fileName, size, totalChunks)
+        context.contentResolver.openInputStream(uri)!!.use { input ->
+            val buf = ByteArray(chunkSize)
+            var index = 0
+            while (true) {
+                var done = 0
+                while (done < buf.size) {
+                    val n = input.read(buf, done, buf.size - done)
+                    if (n < 0) break
+                    done += n
+                }
+                if (done == 0) break
+                client.uploadRomChunk(session, index, buf, done)
+                index++
+                if (done < buf.size) break
+            }
+        }
+        val newId = client.completeRomUpload(session)
+        if (newId != 0) return newId
+        // The completion answer carries no id: the file is on disk but not yet a catalogued rom. RomM only
+        // picks it up on a scan, which itself just queues a background job, so poll a few times afterward.
+        runCatching { client.startScan(item.platform.id) }
+        repeat(20) {
+            Thread.sleep(1000)
+            client.games(null, null, baseName, 0, 25, false).firstOrNull { it.fileName.equals(fileName, ignoreCase = true) }?.let { return it.id }
+        }
+        error("Uploaded, but RomM hasn't indexed it yet. Try \"Sync save\" again in a minute.")
+    }
+
+    private suspend fun offerSyncChoice(item: Item, client: Romm, romId: Int, baseName: String, root: String) {
+        val tree = Uri.parse(root)
+        val found = withContext(Dispatchers.IO) {
+            runCatching {
+                val folder = platformSaveFolder(tree, item.platform.id)
+                findSaveFile(folder, tree, baseName) to client.saves(romId).maxByOrNull { it.updatedAt }
+            }
+        }.getOrElse {
+            toast("Couldn't check saves: ${it.message}")
+            return
+        }
+        val (local, remote) = found
+        if (local == null && remote == null) {
+            toast("No local save found for ${item.title}, and RomM has none yet.")
+            return
+        }
+        menu("Sync save") {
+            buildList {
+                if (local != null) {
+                    add(
+                        Entry(
+                            "Upload to RomM",
+                            if (remote != null) (if (local.modified >= remote.updatedAt) "Local is newer" else "Local is older") else "Nothing on RomM yet",
+                        ) { pop(); uploadSaveNow(item, local, baseName, romId) },
+                    )
+                }
+                if (remote != null) {
+                    add(
+                        Entry(
+                            "Download from RomM",
+                            if (local != null) (if (remote.updatedAt >= local.modified) "Server is newer" else "Server is older") else "No local save yet",
+                        ) { pop(); downloadSaveNow(item, tree, remote, baseName) },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun uploadSaveNow(item: Item, local: LocalSave, baseName: String, romId: Int) {
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) { runCatching { doUploadSave(local, baseName, romId, romm()) } }
+            outcome.onSuccess { toast("Uploaded ${item.title}'s save to RomM.") }
+                .onFailure { toast("Upload failed: ${it.message}") }
+        }
+    }
+
+    private fun doUploadSave(local: LocalSave, baseName: String, romId: Int, client: Romm) {
+        val bytes = context.contentResolver.openInputStream(local.uri)!!.use { it.readBytes() }
+        client.uploadSave(romId, ensureDeviceId(client), "mist", local.name.ifEmpty { "$baseName.sav" }, bytes)
+    }
+
+    private fun downloadSaveNow(item: Item, tree: Uri, save: Romm.Save, baseName: String) {
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) { runCatching { doDownloadSave(item, tree, save, baseName, romm()) } }
+            outcome.onSuccess { toast("Downloaded ${item.title}'s save from RomM.") }
+                .onFailure { toast("Download failed: ${it.message}") }
+        }
+    }
+
+    private fun doDownloadSave(item: Item, tree: Uri, save: Romm.Save, baseName: String, client: Romm) {
+        val folder = platformSaveFolder(tree, item.platform.id)
+        val existing = findSaveFile(folder, tree, baseName)
+        val target = existing?.uri ?: android.provider.DocumentsContract.createDocument(
+            context.contentResolver, folder, "application/octet-stream", save.fileName.ifEmpty { "$baseName.sav" },
+        ) ?: error("Can't write to the saves folder. Remove it and add it again in Settings.")
+        context.contentResolver.openOutputStream(target, "wt")!!.use { out ->
+            client.downloadSave(save, ensureDeviceId(client), out) { _, _ -> true }
+        }
+    }
+
+    private fun canAutoSyncSave(item: Item) =
+        item.rom != null && data.settings.saveSyncEnabled && data.settings.savesFolder.isNotEmpty()
+
+    /** Finds (and links, if needed) [item]'s RomM rom id by file name, without any UI; null if RomM doesn't have it. */
+    private fun findRommIdFor(item: Item, client: Romm, fileName: String, baseName: String): Int? {
+        item.meta.rommId.takeIf { it != 0 }?.let { return it }
+        return client.games(null, null, baseName, 0, 25, false).firstOrNull { it.fileName.equals(fileName, ignoreCase = true) }?.id
+    }
+
+    /** Downloads [item]'s RomM save first when it looks newer than the local copy, then calls [then] either way;
+     * silent except for a toast when it actually changed something, since this runs on every launch. */
+    private fun autoDownloadThenPlay(item: Item, then: () -> Unit) {
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val client = romm()
+                    val fileName = item.rom!!.name
+                    val baseName = fileName.substringBeforeLast('.')
+                    val romId = findRommIdFor(item, client, fileName, baseName) ?: return@runCatching null
+                    val tree = Uri.parse(data.settings.savesFolder)
+                    val folder = platformSaveFolder(tree, item.platform.id)
+                    val local = findSaveFile(folder, tree, baseName)
+                    val remote = client.saves(romId).maxByOrNull { it.updatedAt }
+                    val downloaded = remote != null && (local == null || remote.updatedAt > local.modified)
+                    if (downloaded) doDownloadSave(item, tree, remote!!, baseName, client)
+                    Pair(romId, downloaded)
+                }
+            }
+            outcome.onSuccess { result ->
+                if (result != null) {
+                    val (romId, downloaded) = result
+                    if (item.meta.rommId == 0) editMeta(item.id) { copy(rommId = romId) }
+                    if (downloaded) toast("Downloaded a newer save for ${item.title} from RomM.")
+                }
+            }.onFailure { toast("Couldn't check RomM for ${item.title}'s save: ${it.message}") }
+            then()
+        }
+    }
+
+    /** Uploads [item]'s current save to RomM, quietly; called once Mist is back in front after playing it. */
+    private fun autoUploadAfterPlay(item: Item) {
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val client = romm()
+                    val fileName = item.rom!!.name
+                    val baseName = fileName.substringBeforeLast('.')
+                    val romId = findRommIdFor(item, client, fileName, baseName) ?: return@runCatching null
+                    val tree = Uri.parse(data.settings.savesFolder)
+                    val folder = platformSaveFolder(tree, item.platform.id)
+                    val local = findSaveFile(folder, tree, baseName) ?: return@runCatching null
+                    doUploadSave(local, baseName, romId, client)
+                    romId
+                }
+            }
+            outcome.onSuccess { romId ->
+                if (romId != null) {
+                    if (item.meta.rommId == 0) editMeta(item.id) { copy(rommId = romId) }
+                    toast("Uploaded ${item.title}'s save to RomM.")
+                }
+            }.onFailure { toast("Couldn't upload ${item.title}'s save: ${it.message}") }
+        }
     }
 
     private fun childNamed(parentDoc: Uri, tree: Uri, name: String): Uri? {

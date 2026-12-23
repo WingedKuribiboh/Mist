@@ -84,7 +84,7 @@ private const val GAMES_PER_ROW = 5
 
 internal fun countLabel(n: Int) = if (n == 1) "1 game" else "$n games"
 
-private fun size(bytes: Long) = when {
+internal fun size(bytes: Long) = when {
     bytes <= 0 -> ""
     bytes >= 1L shl 30 -> "%.1f GB".format(bytes / 1073741824.0)
     else -> "${bytes / 1048576 + 1} MB"

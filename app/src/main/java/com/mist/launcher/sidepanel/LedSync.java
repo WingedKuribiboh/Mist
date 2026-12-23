@@ -90,8 +90,10 @@ final class LedSync {
                     Settings.System.putString(resolver, BEFORE,
                             Settings.System.getString(resolver, COLORS));
                 }
-                String hex = String.format("#ff%06x", theme.getInt("ledColor") & 0xFFFFFF);
-                String both = hex + "," + hex;
+                int rgb = theme.getInt("ledColor") & 0xFFFFFF;
+                String left = correct(rgb, theme.getString("ledCalLeft"));
+                String right = correct(rgb, theme.getString("ledCalRight"));
+                String both = left + "," + right;
                 if (!both.equals(lastWritten)) {
                     Settings.System.putString(resolver, COLORS, both);
                     lastWritten = both;
@@ -103,6 +105,41 @@ final class LedSync {
             }
         } catch (Throwable t) {
             XposedBridge.log(t);
+        }
+    }
+
+    /**
+     * Applies a stick's own gain and gamma, measured by LED Calibrator, to the raw target color:
+     * {@code sent = 255 * level * gain * (target/255)^gamma} per channel, matching the model LED
+     * Calibrator's own export describes. [cal] is that stick's "suggested.left"/"right" JSON object,
+     * as kept by Settings; empty (nothing imported yet) sends the color exactly as before, uncorrected.
+     */
+    private static String correct(int rgb, String cal) {
+        if (cal == null || cal.isEmpty()) {
+            return String.format("#ff%06x", rgb);
+        }
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(cal);
+            org.json.JSONArray gain = o.optJSONArray("rgb_gain");
+            double level = o.optDouble("level", 1.0);
+            if (Double.isNaN(level)) level = 1.0;
+            org.json.JSONArray gammaPerChannel = o.optJSONArray("gamma_per_channel");
+            double gammaFallback = o.optDouble("gamma", 1.0);
+            if (Double.isNaN(gammaFallback)) gammaFallback = 1.0;
+            int[] shift = {16, 8, 0};
+            int[] out = new int[3];
+            for (int c = 0; c < 3; c++) {
+                int target = (rgb >> shift[c]) & 0xFF;
+                double g = gain != null ? gain.optDouble(c, 1.0) : 1.0;
+                if (Double.isNaN(g)) g = 1.0;
+                double gamma = gammaPerChannel != null ? gammaPerChannel.optDouble(c, gammaFallback) : gammaFallback;
+                if (Double.isNaN(gamma)) gamma = gammaFallback;
+                double sent = 255.0 * level * g * Math.pow(target / 255.0, gamma);
+                out[c] = (int) Math.round(Math.max(0, Math.min(255, sent)));
+            }
+            return String.format("#ff%02x%02x%02x", out[0], out[1], out[2]);
+        } catch (Throwable t) {
+            return String.format("#ff%06x", rgb);
         }
     }
 

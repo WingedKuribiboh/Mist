@@ -1,6 +1,8 @@
 package com.mist.launcher.ui
 
 import androidx.compose.ui.zIndex
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -19,6 +21,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
@@ -110,7 +113,17 @@ fun LibraryScreen(vm: MainViewModel) {
     }
 
     // The tabs and the tools float over the grid, between the status bar above and the hints below.
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier.fillMaxSize().pointerInput(tabs) {
+            var across = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { across = 0f },
+                onDragEnd = {
+                    if (kotlin.math.abs(across) > 80.dp.toPx()) vm.cycleTab(if (across < 0) 1 else -1)
+                },
+            ) { _, drag -> across += drag }
+        },
+    ) {
       // Nothing to see; the d-pad cannot reach it.
       Box(
           Modifier.focusRequester(park).onFocusChanged { if (!it.isFocused) parking[0] = false }
@@ -139,7 +152,7 @@ fun LibraryScreen(vm: MainViewModel) {
                 ScreenFocusable(
                     vm, "tab:${t.key}", target == "tab:${t.key}",
                     modifier = backToGrid(Key.DirectionDown),
-                    onClick = { vm.tabKey = t.key },
+                    onClick = { vm.selectTab(t.key) },
                     options = { vm.toggleTabHidden(t.key) },
                     color = fill,
                     focusedColor = tint ?: Palette.accentDeep,
@@ -185,6 +198,22 @@ fun LibraryScreen(vm: MainViewModel) {
         }
       }
 
+        // The grid slides in from whichever side the new tab came from, so switching tabs reads as a
+        // page turn rather than an instant cut; the actual content underneath swaps right away, in sync
+        // with the hero background behind it, which vm.selectTab/cycleTab already move on to at once.
+        val tabIndex = tabs.indexOfFirst { it.key == tab.key }.coerceAtLeast(0)
+        var lastTabIndex by remember { mutableIntStateOf(tabIndex) }
+        val slide = remember { androidx.compose.animation.core.Animatable(1f) }
+        val slideRoom = with(androidx.compose.ui.platform.LocalDensity.current) { 420.dp.toPx() }
+        LaunchedEffect(tab.key) {
+            val dir = if (tabIndex >= lastTabIndex) 1f else -1f
+            lastTabIndex = tabIndex
+            slide.snapTo(dir)
+            slide.animateTo(0f, androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
+        Box(
+            Modifier.fillMaxSize().graphicsLayer { translationX = slide.value * slideRoom },
+        ) {
         if (items.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -252,6 +281,7 @@ fun LibraryScreen(vm: MainViewModel) {
                 }
             }
             }
+        }
         }
         // Sort at the bottom left, the menu at the bottom right.
         Row(Modifier.align(Alignment.BottomCenter).then(backToGrid(Key.DirectionUp)).fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 32.dp), verticalAlignment = Alignment.CenterVertically) {

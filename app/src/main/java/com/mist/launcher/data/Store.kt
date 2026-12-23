@@ -47,6 +47,8 @@ class Store(context: Context) {
                 .put("accentColor", s.accentColor.name)
                 .put("switcherRow", s.switcherRow)
                 .put("ledGlow", s.ledGlow)
+                .put("ledCalLeft", s.ledCalLeft)
+                .put("ledCalRight", s.ledCalRight)
                 .put("artFolder", s.artFolder)
                 .put("oled", s.oled)
                 .put("hiddenIcons", JSONArray(s.hiddenIcons.toList()))
@@ -71,6 +73,12 @@ class Store(context: Context) {
                 .put("steamProfile", s.steamProfile)
                 .put("steamKey", s.steamKey)
                 .put("gnFolder", s.gnFolder)
+                .put("biosFolder", s.biosFolder)
+                .put("deviceId", s.deviceId)
+                .put("savesFolder", s.savesFolder)
+                .put("saveSyncEnabled", s.saveSyncEnabled)
+                .put("syncOnLaunch", s.syncOnLaunch)
+                .put("syncOnExit", s.syncOnExit)
                 .put("steamRefresh", s.steamRefresh),
         )
         put("platforms", array(d.platforms) {
@@ -94,7 +102,7 @@ class Store(context: Context) {
                     JSONObject().putOpt("title", m.title).putOpt("platform", m.platformId)
                         .putOpt("cover", m.cover).putOpt("launch", m.launch).put("favorite", m.favorite)
                         .put("hidden", m.hidden).put("hiddenFromHome", m.hiddenFromHome)
-                        .put("lastPlayed", m.lastPlayed).put("playCount", m.playCount)
+                        .put("lastPlayed", m.lastPlayed).put("playCount", m.playCount).put("rommId", m.rommId)
                         .putOpt("hero", m.hero).putOpt("icon", m.icon).putOpt("logo", m.logo).putOpt("wide", m.wide).putOpt("searchName", m.searchName)
                         .put("sgdbId", m.sgdbId).putOpt("sgdbName", m.sgdbName),
                 )
@@ -122,6 +130,8 @@ class Store(context: Context) {
                 accentColor = enumOr(s.optString("accentColor").ifEmpty { s.optString("glow") }, def.accentColor),
                 switcherRow = s.optBoolean("switcherRow", def.switcherRow),
                 ledGlow = s.optBoolean("ledGlow", def.ledGlow),
+                ledCalLeft = s.optString("ledCalLeft", def.ledCalLeft),
+                ledCalRight = s.optString("ledCalRight", def.ledCalRight),
                 artFolder = s.optString("artFolder", def.artFolder),
                 oled = s.optBoolean("oled", def.oled),
                 hiddenIcons = s.optJSONArray("hiddenIcons")?.let { a -> strings(a).toSet() } ?: emptySet(),
@@ -146,6 +156,12 @@ class Store(context: Context) {
                 steamProfile = s.optString("steamProfile"),
                 steamKey = s.optString("steamKey"),
                 gnFolder = s.optString("gnFolder"),
+                biosFolder = s.optString("biosFolder"),
+                deviceId = s.optString("deviceId"),
+                savesFolder = s.optString("savesFolder"),
+                saveSyncEnabled = s.optBoolean("saveSyncEnabled"),
+                syncOnLaunch = s.optBoolean("syncOnLaunch"),
+                syncOnExit = s.optBoolean("syncOnExit"),
                 steamRefresh = s.optString("steamRefresh"),
             ),
             platforms = withBrandStyle(objects(o.getJSONArray("platforms")) {
@@ -174,7 +190,7 @@ class Store(context: Context) {
                     sgdbId = m.optLong("sgdbId"), sgdbName = m.str("sgdbName"), launch = m.str("launch"),
                     favorite = m.optBoolean("favorite"), hidden = m.optBoolean("hidden"),
                     hiddenFromHome = m.optBoolean("hiddenFromHome"),
-                    lastPlayed = m.optLong("lastPlayed"), playCount = m.optInt("playCount"),
+                    lastPlayed = m.optLong("lastPlayed"), playCount = m.optInt("playCount"), rommId = m.optInt("rommId"),
                 )
             },
             collections = objects(o.getJSONArray("collections")) {

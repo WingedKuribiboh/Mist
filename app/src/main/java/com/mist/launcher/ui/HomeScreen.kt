@@ -88,6 +88,9 @@ fun HomeScreen(vm: MainViewModel) {
         (if (recents.isEmpty() && page == 0) listOf("go-library") else emptyList()) + "filter"
     val target = vm.focusedKey?.takeIf { it in keys } ?: keys.first()
 
+    val shelfState = rememberLazyListState()
+    val shelfScope = rememberCoroutineScope()
+
     Column(Modifier.fillMaxSize()) {
         // The game's logo artwork sits top-left; the title is only a fallback when there is none.
         // A new logo swoops in, then floats gently with a glint sweeping across it now and then.
@@ -140,7 +143,7 @@ fun HomeScreen(vm: MainViewModel) {
                             CtaButton(vm, "go-library", target == "go-library", "Open Library") { vm.go(Section.LIBRARY) }
                         }
                     } else {
-                        Shelf(vm, resetTick, pg.prefix, pg.items, target, 122.dp, 168.dp, wideFirst = pg.prefix == "r") { vm.highlightId = it.id }
+                        Shelf(vm, resetTick, pg.prefix, pg.items, target, 122.dp, 168.dp, wideFirst = pg.prefix == "r", state = shelfState) { vm.highlightId = it.id }
                     }
                 }
             }
@@ -150,11 +153,19 @@ fun HomeScreen(vm: MainViewModel) {
                 PillButton(
                     vm, "filter", target == "filter", "Showing: ${vm.data.settings.homeFilter.label}",
                     modifier = Modifier.onPreviewKeyEvent { e ->
-                        // Up from the filter returns to the shelf, to the game that was highlighted.
+                        // Up from the filter returns to the shelf, to the game that was highlighted; scrolling
+                        // it back into view first, since it may have drifted off-screen while down here.
                         if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp) {
                             val pg = pages[page]
-                            vm.focusedKey = pg.items.firstOrNull { it.id == vm.highlightId }?.let { "${pg.prefix}:${it.id}" } ?: firstKey(page)
-                            vm.requestFocus()
+                            val to = pg.items.indexOfFirst { it.id == vm.highlightId }.coerceAtLeast(0)
+                            val key = pg.items.getOrNull(to)?.let { "${pg.prefix}:${it.id}" } ?: firstKey(page)
+                            shelfScope.launch {
+                                if (pg.items.isNotEmpty() && shelfState.layoutInfo.visibleItemsInfo.none { it.key == pg.items[to].id }) {
+                                    shelfState.scrollToItem(to)
+                                }
+                                vm.focusedKey = key
+                                vm.requestFocus()
+                            }
                             true
                         } else {
                             false
@@ -176,12 +187,11 @@ private class HomePage(val label: String, val prefix: String, val items: List<It
 @Composable
 private fun Shelf(
     vm: MainViewModel, resetTick: Int, prefix: String, items: List<Item>, target: String,
-    width: Dp, height: Dp, wideFirst: Boolean, onHighlight: (Item) -> Unit,
+    width: Dp, height: Dp, wideFirst: Boolean, state: androidx.compose.foundation.lazy.LazyListState, onHighlight: (Item) -> Unit,
 ) {
     fun isWide(item: Item) = wideFirst && item === items.first() && item.meta.wide != null
-    val state = rememberLazyListState()
-    // Back to the far left whenever Home is reset.
-    LaunchedEffect(resetTick) { state.scrollToItem(0) }
+    // Back to the far left whenever Home is reset, or this shelf (shared across pages) shows a different one.
+    LaunchedEffect(resetTick, prefix) { state.scrollToItem(0) }
     val scope = rememberCoroutineScope()
     val room = with(androidx.compose.ui.platform.LocalDensity.current) { 38.dp.toPx() }
     LazyRow(
