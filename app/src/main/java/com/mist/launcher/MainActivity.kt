@@ -39,8 +39,17 @@ class MainActivity : ComponentActivity() {
     private val artFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.onArtFolderPicked(uri)
     }
+    private val biosFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.onBiosFolderPicked(uri)
+    }
+    private val savesFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.onSavesFolderPicked(uri)
+    }
     private val imagePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.onImagePicked(uri)
+    }
+    private val ledCalPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.onLedCalPicked(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,7 +63,10 @@ class MainActivity : ComponentActivity() {
         vm.openFolderPicker = { runCatching { folderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
         vm.openGnFolderPicker = { runCatching { gnFolderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
         vm.openArtFolderPicker = { runCatching { artFolderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
+        vm.openBiosFolderPicker = { runCatching { biosFolderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
+        vm.openSavesFolderPicker = { runCatching { savesFolderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
         vm.openImagePicker = { runCatching { imagePicker.launch(arrayOf("image/*")) }.onFailure { vm.toast("No file picker available.") } }
+        vm.openLedCalPicker = { runCatching { ledCalPicker.launch(arrayOf("application/json")) }.onFailure { vm.toast("No file picker available.") } }
         // Asked once, the first time a download starts, so the progress notification can show.
         val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
         vm.requestNotifications = {
@@ -134,6 +146,7 @@ class MainActivity : ComponentActivity() {
         vm.resumes++
         hideSystemBars()
         vm.refresh()
+        vm.checkAutoUploadOnResume()
         com.mist.launcher.sidepanel.Ambient.setVisible(true)
     }
 
@@ -202,7 +215,7 @@ class MainActivity : ComponentActivity() {
                 if (vm.section == Section.LIBRARY) libraryMenu(vm) else vm.go(Section.SETTINGS)
             }
             KeyEvent.KEYCODE_BUTTON_SELECT -> if (released && free) {
-                if (vm.section == Section.LIBRARY) searchLibrary(vm) else if (vm.downloads.isNotEmpty()) downloadsMenu(vm)
+                if (vm.section == Section.LIBRARY) searchLibrary(vm) else if (vm.downloads.isNotEmpty() || vm.firmwareDownloads.isNotEmpty()) downloadsMenu(vm)
             }
             else -> return super.dispatchKeyEvent(event)
         }

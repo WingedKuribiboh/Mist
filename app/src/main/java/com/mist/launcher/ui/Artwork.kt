@@ -168,7 +168,8 @@ fun ArtPickerBody(vm: MainViewModel, picker: Overlay.ArtPicker) {
                 else -> return@onPreviewKeyEvent false
             }
             pickerScope.launch {
-                if (gridState.layoutInfo.visibleItemsInfo.none { it.index == to }) gridState.scrollToItem(to)
+                // A smooth scroll into place, not an instant snap, when the row isn't drawn yet.
+                if (!gridState.glidesTo { gridState.layoutInfo.visibleItemsInfo.any { it.index == to } }) gridState.animateScrollToItem(to)
                 withFrameNanos { }
                 runCatching { requesters[to].requestFocus() }
             }

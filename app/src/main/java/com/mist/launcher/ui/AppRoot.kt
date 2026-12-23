@@ -73,13 +73,15 @@ fun AppRoot(vm: MainViewModel) = MistTheme {
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Sounds.init(appContext) } }
     // Read here, not inside the effect, so that changing a setting runs the effect again.
     val settings = vm.data.settings
-    LaunchedEffect(settings.muteSystemSounds, settings.accentColor, settings.ledGlow) {
+    LaunchedEffect(settings.muteSystemSounds, settings.accentColor, settings.ledGlow, settings.ledCalLeft, settings.ledCalRight) {
         // The system module applies these; tell it the values have changed.
         appContext.getSharedPreferences("mist_overlay", android.content.Context.MODE_PRIVATE).edit()
             .putBoolean("muteSystem", settings.muteSystemSounds)
             .putInt("accent", settings.accentColor.light.toInt())
             .putInt("accentDeep", settings.accentColor.deep.toInt())
-            .putBoolean("ledGlow", settings.ledGlow).apply()
+            .putBoolean("ledGlow", settings.ledGlow)
+            .putString("ledCalLeft", settings.ledCalLeft)
+            .putString("ledCalRight", settings.ledCalRight).apply()
         appContext.contentResolver.notifyChange(android.net.Uri.parse("content://com.mist.launcher.theme"), null)
     }
     SideEffect {
@@ -275,9 +277,10 @@ private fun TopBar(vm: MainViewModel) {
 /** Sits beside the battery and clock on every page while anything is downloading; A opens the queue. */
 @Composable
 private fun DownloadsPill(vm: MainViewModel) {
-    val pending = vm.pendingDownloads
+    val pending = vm.pendingAnyDownload
     if (pending == 0) return
     val active = vm.downloads.firstOrNull { it.state == MainViewModel.Download.State.ACTIVE }
+    val activeFirmware = vm.firmwareDownloads.firstOrNull { it.state == MainViewModel.FirmwareDownload.State.ACTIVE }
     Focusable(
         onClick = { downloadsMenu(vm) },
         modifier = Modifier.padding(end = 8.dp),
@@ -290,7 +293,10 @@ private fun DownloadsPill(vm: MainViewModel) {
             Icon(Icons.Filled.KeyboardArrowDown, "Downloads", Modifier.size(14.dp), tint = Palette.accent)
             Text(
                 buildString {
-                    if (active != null) append(if (active.percent >= 0) "${active.percent}%  ${formatSpeed(active.speed)}" else formatSpeed(active.speed))
+                    when {
+                        active != null -> append(if (active.percent >= 0) "${active.percent}%  ${formatSpeed(active.speed)}" else formatSpeed(active.speed))
+                        activeFirmware != null -> append(if (activeFirmware.percent >= 0) "${activeFirmware.percent}%  ${formatSpeed(activeFirmware.speed)}" else formatSpeed(activeFirmware.speed))
+                    }
                     if (pending > 1) append("  +${pending - 1}")
                 },
                 Modifier.padding(start = 6.dp), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,

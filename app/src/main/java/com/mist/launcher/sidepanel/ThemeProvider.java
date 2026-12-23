@@ -138,6 +138,8 @@ public final class ThemeProvider extends ContentProvider {
         theme.putInt("accentDeep", prefs.getInt("accentDeep", 0xFF1A9FFF));
         theme.putBoolean("ledGlow", prefs.getBoolean("ledGlow", false));
         theme.putInt("ledColor", prefs.getInt("ledColor", prefs.getInt("accentDeep", 0xFF1A9FFF)));
+        theme.putString("ledCalLeft", prefs.getString("ledCalLeft", ""));
+        theme.putString("ledCalRight", prefs.getString("ledCalRight", ""));
         theme.putBoolean("muteSystem", prefs.getBoolean("muteSystem", false));
         theme.putStringArrayList("hiddenIcons",
                 new ArrayList<>(prefs.getStringSet("hiddenIcons", Collections.emptySet())));

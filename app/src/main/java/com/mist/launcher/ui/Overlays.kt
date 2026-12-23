@@ -51,7 +51,12 @@ import com.mist.launcher.MainViewModel
 import com.mist.launcher.data.SteamGridDb
 
 /** [header] rows are a plain label, not a choice: the d-pad and initial focus both skip over them. */
-data class Entry(val label: String, val value: String = "", val header: Boolean = false, val action: () -> Unit = {})
+data class Entry(
+    val label: String, val value: String = "", val header: Boolean = false,
+    /** Red label: an irreversible or destructive action, such as deleting a file or uninstalling an app. */
+    val destructive: Boolean = false,
+    val action: () -> Unit = {},
+)
 
 /** Menus and prompts drawn inside the main window, so controller input keeps working. */
 sealed class Overlay {
@@ -166,7 +171,10 @@ private fun MenuBody(menu: Overlay.Menu) {
                 grow = 1f,
             ) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(entry.label, Modifier.weight(1f), color = Palette.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        entry.label, Modifier.weight(1f), color = if (entry.destructive) Palette.danger else Palette.text,
+                        fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                     if (entry.value.isNotEmpty()) {
                         Text(
                             entry.value, Modifier.widthIn(max = 180.dp).padding(start = 10.dp),

@@ -6,5 +6,6 @@ local.properties
 !module/files/system/product/overlay/MistRecentsOverlay.apk
 !module/files/system/product/overlay/RoundedCornersOverlay.apk
 !module/files/system/product/overlay/RoundedCornersSystemUI.apk
+!module/files/system/product/overlay/ScreenFadeOverlay.apk
+!module/files/system/product/overlay/MistTheme_*.apk
 !app/src/main/assets/devtools/ledcal.apk
-!app/src/main/assets/devtools/keyboard.apk

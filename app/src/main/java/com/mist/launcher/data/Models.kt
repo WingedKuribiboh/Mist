@@ -53,6 +53,8 @@ data class Meta(
     val hiddenFromHome: Boolean = false,
     val lastPlayed: Long = 0,
     val playCount: Int = 0,
+    /** The RomM rom id this was downloaded from, so its save can be matched there later; 0 when not from RomM. */
+    val rommId: Int = 0,
 )
 
 data class GameCollection(val id: String, val name: String, val items: List<String> = emptyList())
@@ -105,7 +107,7 @@ data class Settings(
     val oled: Boolean = false,
     val hiddenIcons: Set<String> = emptySet(),
     val appMenuOverlay: Boolean = true,
-    /** Whether the developer tools section (LED calibration, Mist Keyboard shortcut) is shown at all. */
+    /** Whether the developer tools section (LED calibration) is shown at all. */
     val devTools: Boolean = false,
     val accentMode: AccentMode = AccentMode.VIVID,
     val accentColor: AccentColor = AccentColor.BLUE,
@@ -113,6 +115,9 @@ data class Settings(
     val switcherRow: Boolean = false,
     /** The joystick lights take the accent color. */
     val ledGlow: Boolean = false,
+    /** Per-stick color correction from a LED Calibrator export ("suggested.left"/"suggested.right" as JSON); empty sends colors raw, uncorrected. */
+    val ledCalLeft: String = "",
+    val ledCalRight: String = "",
     /** A folder (tree uri) for downloaded artwork; empty keeps it inside Mist. */
     val artFolder: String = "",
     val pokemonInPokeDaisy: Boolean = false,
@@ -126,6 +131,18 @@ data class Settings(
     val steamKey: String = "",
     /** The folder GameNative exports its game markers to (a tree uri); Mist reads it to find GameNative's games. */
     val gnFolder: String = "",
+    /** Where downloaded BIOS and firmware files are written (a tree uri); wherever the emulators expect them. */
+    val biosFolder: String = "",
+    /** Random, generated once, so RomM can tell this device's saves apart from others syncing the same account. */
+    val deviceId: String = "",
+    /** Where save files live (a tree uri), structured the same way as the ROMs folder: one subfolder per platform. */
+    val savesFolder: String = "",
+    /** Library-wide switch for "Sync save with RomM"; off hides it everywhere, regardless of [savesFolder]. */
+    val saveSyncEnabled: Boolean = false,
+    /** Checks RomM for a newer save before a game starts, and downloads it quietly if there is one. */
+    val syncOnLaunch: Boolean = false,
+    /** Uploads a game's save to RomM as soon as you return to Mist from playing it. */
+    val syncOnExit: Boolean = false,
     /** Steam's long-lived sign-in token, kept on the device so the library can sync again without a new scan. */
     val steamRefresh: String = "",
 )

@@ -57,7 +57,7 @@ enum class SetupStep(val label: String, val title: String, val about: String) {
     ),
     KEYBOARD(
         "Keyboard", "A keyboard for the controller",
-        "Mist Keyboard is a separate app, modeled on the SteamOS on-screen keyboard, for typing with the d-pad or sticks instead of touch. Installing it is optional; turning it on and switching to it both happen in Android's own settings.",
+        "Mist Keyboard, modeled on the SteamOS on-screen keyboard, is built in, for typing with the d-pad or sticks instead of touch. Turning it on and switching to it both happen in Android's own settings.",
     ),
     GAMES(
         "Games", "Where are your games?",
@@ -162,12 +162,9 @@ private fun options(vm: MainViewModel, context: Context, step: SetupStep): List<
             Entry("Interface sounds", onOff(s.uiSounds)) { vm.settings { copy(uiSounds = !uiSounds) } },
             Entry("Ambient background sound", onOff(s.ambient)) { vm.settings { copy(ambient = !ambient) } },
         )
-        SetupStep.KEYBOARD -> listOfNotNull(
-            Entry("Mist Keyboard", if (vm.keyboardInstalled()) "Installed" else "Install") { vm.openOrInstallKeyboard() },
-            if (vm.keyboardInstalled()) Entry("Enabled", onOff(vm.keyboardEnabled())) { vm.openKeyboardSettings() } else null,
-            if (vm.keyboardInstalled() && vm.keyboardEnabled())
-                Entry("Default input method", if (vm.keyboardIsDefault()) "Mist Keyboard" else "Something else") { vm.pickKeyboard() }
-            else null,
+        SetupStep.KEYBOARD -> listOf(
+            Entry("Enabled", onOff(vm.keyboardEnabled())) { vm.openKeyboardSettings() },
+            Entry("Default input method", if (vm.keyboardIsDefault()) "Mist Keyboard" else "Something else") { vm.pickKeyboard() },
         )
         SetupStep.GAMES -> buildList {
             val folders = vm.data.romFolders

@@ -41,12 +41,6 @@ private fun homeMenu(vm: MainViewModel): List<Entry> {
                 vm.settings { copy(homeLimit = n) }
             }
         },
-        Entry("Appearance", header = true),
-        Entry("Highlight color", s.accentMode.label) {
-            choiceMenu(vm, "Highlight color", com.mist.launcher.data.AccentMode.entries.map { it.label to it }, { vm.data.settings.accentMode }) { m ->
-                vm.settings { copy(accentMode = m) }
-            }
-        },
         Entry("Rows", header = true),
         Entry("Recently added row", onOff(s.homeShowAdded)) { vm.settings { copy(homeShowAdded = !homeShowAdded) } },
         Entry("Favorites row", onOff(s.homeShowFavorites)) { vm.settings { copy(homeShowFavorites = !homeShowFavorites) } },
@@ -68,7 +62,12 @@ private fun libraryMenuSettings(vm: MainViewModel): List<Entry> {
         ) { romFoldersMenu(vm) },
         Entry("Rescan ROMs", "${vm.data.roms.size} found") { vm.rescan() },
         Entry("Platforms and emulators", "${vm.data.platforms.size}") { platformsMenu(vm) },
+        Entry("Saves folder", s.savesFolder.let { if (it.isEmpty()) "Not set" else RomScanner.folderLabel(it) }) { vm.openSavesFolderPicker() },
+        Entry("Sync saves with RomM", onOff(s.saveSyncEnabled)) { vm.settings { copy(saveSyncEnabled = !saveSyncEnabled) } },
+        Entry("Download save on launch", onOff(s.syncOnLaunch)) { vm.settings { copy(syncOnLaunch = !syncOnLaunch) } },
+        Entry("Upload save on exit", onOff(s.syncOnExit)) { vm.settings { copy(syncOnExit = !syncOnExit) } },
         Entry("Open Pok\u00e9mon games with PokeDaisy", onOff(s.pokemonInPokeDaisy)) { vm.settings { copy(pokemonInPokeDaisy = !pokemonInPokeDaisy) } },
+        Entry("BIOS folder", s.biosFolder.let { if (it.isEmpty()) "Not set" else RomScanner.folderLabel(it) }) { vm.openBiosFolderPicker() },
         Entry("Browsing", header = true),
         Entry("Collections", "${vm.data.collections.size}") { collectionsMenu(vm) },
         Entry("Include all Android apps", onOff(s.libraryAllApps)) { vm.settings { copy(libraryAllApps = !libraryAllApps) } },
@@ -135,16 +134,12 @@ private fun systemMenu(vm: MainViewModel): List<Entry> {
 /** LED calibration and anything else only worth showing once "Developer tools" is on. */
 private fun devToolsMenu(vm: MainViewModel): List<Entry> = listOf(
     Entry("LED calibration", if (vm.ledcalInstalled()) "Open" else "Install") { vm.openOrInstallLedcal() },
-    Entry("Mist Keyboard", if (vm.keyboardInstalled()) "Open" else "Install") { vm.openOrInstallKeyboard() },
 )
 
-/** Turning the keyboard on and switching to it; always shown, not only in developer tools. */
-private fun keyboardMenu(vm: MainViewModel): List<Entry> = listOfNotNull(
-    Entry("Mist Keyboard", if (vm.keyboardInstalled()) "Installed" else "Not installed") { vm.openOrInstallKeyboard() },
-    if (vm.keyboardInstalled()) Entry("Enabled", onOff(vm.keyboardEnabled())) { vm.openKeyboardSettings() } else null,
-    if (vm.keyboardInstalled() && vm.keyboardEnabled())
-        Entry("Default input method", if (vm.keyboardIsDefault()) "Mist Keyboard" else "Something else") { vm.pickKeyboard() }
-    else null,
+/** Turning the keyboard on and switching to it; it's built into Mist, so there's nothing to install. */
+private fun keyboardMenu(vm: MainViewModel): List<Entry> = listOf(
+    Entry("Enabled", onOff(vm.keyboardEnabled())) { vm.openKeyboardSettings() },
+    Entry("Default input method", if (vm.keyboardIsDefault()) "Mist Keyboard" else "Something else") { vm.pickKeyboard() },
 )
 
 private class Category(val label: String, val entries: () -> List<Entry>)
@@ -235,6 +230,7 @@ private fun storeMenu(vm: MainViewModel): List<Entry> {
             vm.prompt("RomM password") { v -> vm.settings { copy(rommPass = v) } }
         },
     ) + (if (s.rommUrl.isNotEmpty()) listOf(Entry("Disconnect") { vm.settings { copy(rommUrl = "", rommUser = "", rommPass = "") } }) else emptyList()) + listOf(
+        Entry("Download BIOS and firmware", "") { biosMenu(vm) },
         Entry("GameNative", header = true),
         Entry("GameNative export folder", s.gnFolder.let { if (it.isEmpty()) "Not set" else RomScanner.folderLabel(it) }) { vm.openGnFolderPicker() },
         Entry("Sync GameNative library", "") { vm.syncGameNative() },
@@ -261,7 +257,13 @@ private fun themeMenu(vm: MainViewModel): List<Entry> {
                 vm.settings { copy(accentColor = c) }
             }
         },
+        Entry("Highlight color", s.accentMode.label) {
+            choiceMenu(vm, "Highlight color", com.mist.launcher.data.AccentMode.entries.map { it.label to it }, { vm.data.settings.accentMode }) { m ->
+                vm.settings { copy(accentMode = m) }
+            }
+        },
         Entry("Joystick lights match accent", onOff(s.ledGlow)) { vm.settings { copy(ledGlow = !ledGlow) } },
+        Entry("LED calibration", if (s.ledCalLeft.isEmpty() && s.ledCalRight.isEmpty()) "Not set" else "Calibrated") { ledCalMenu(vm) },
         Entry("App switcher layout", if (s.switcherRow) "Sideways row" else "Grid") { vm.settings { copy(switcherRow = !switcherRow) } },
         Entry("Shape", header = true),
         Entry(
@@ -279,4 +281,16 @@ private fun themeMenu(vm: MainViewModel): List<Entry> {
                 vm.settings { copy(hiddenIcons = if (icon.name in hiddenIcons) hiddenIcons - icon.name else hiddenIcons + icon.name) }
             }
         }
+}
+
+private fun ledCalMenu(vm: MainViewModel) = vm.menu("LED calibration") {
+    val s = vm.data.settings
+    val set = s.ledCalLeft.isNotEmpty() || s.ledCalRight.isNotEmpty()
+    buildList {
+        add(
+            Entry("Import from LED Calibrator", if (set) "Replace" else "") { vm.openLedCalPicker() },
+        )
+        if (set) add(Entry("Clear calibration", destructive = true) { vm.settings { copy(ledCalLeft = "", ledCalRight = "") } })
+        add(Entry("Back") { vm.pop() })
+    }
 }

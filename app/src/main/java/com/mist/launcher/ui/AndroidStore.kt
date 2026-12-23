@@ -129,13 +129,6 @@ fun AndroidStore(vm: MainViewModel, show: String? = null, back: () -> Unit) {
                 val latest = AndroidApps.latest[entry.id]
                 val here = installed(entry)
                 val release = (latest as? AndroidApps.Latest.Found)?.release
-                val shown = when (latest) {
-                    is AndroidApps.Latest.Found -> latest.release.version
-                    is AndroidApps.Latest.Failed -> latest.why
-                    else -> "Looking\u2026"
-                }
-                add(Entry("Latest version", shown) { AndroidApps.check(entry) })
-                if (here) add(Entry("Installed version", AndroidApps.installedVersion(context, entry.id).orEmpty()) {})
                 if (release != null) {
                     val verb = when {
                         !here -> "Download and install"
@@ -169,7 +162,14 @@ fun AndroidStore(vm: MainViewModel, show: String? = null, back: () -> Unit) {
                 if (entry.id in addedIds) {
                     add(Entry("Remove from this list") { AndroidApps.remove(context, entry.id); addedTick++; vm.closeOverlays() })
                 }
-                add(Entry("Close") { vm.closeOverlays() })
+                if (here) {
+                    add(
+                        Entry("Uninstall", destructive = true) {
+                            vm.closeOverlays()
+                            vm.startPlain(Intent(Intent.ACTION_DELETE, Uri.parse("package:${entry.id}")))?.let(vm::toast)
+                        },
+                    )
+                }
             }
         }
     }
@@ -334,6 +334,7 @@ fun AndroidStore(vm: MainViewModel, show: String? = null, back: () -> Unit) {
                                 expanded = key == open,
                                 installed = installed(entry),
                                 accent = tileAccent,
+                                pageColor = tint,
                                 onFocus = {
                                     open = key
                                     // The first row brings the header back with it.
@@ -355,11 +356,11 @@ fun AndroidStore(vm: MainViewModel, show: String? = null, back: () -> Unit) {
 internal fun AppTile(
     vm: MainViewModel, entry: Obtainium.Entry, key: String, isTarget: Boolean, expanded: Boolean,
     installed: Boolean, accent: Color?, onFocus: () -> Unit, size: androidx.compose.ui.unit.Dp = SQUARE,
-    opened: androidx.compose.ui.unit.Dp = WIDE, onClick: () -> Unit,
+    opened: androidx.compose.ui.unit.Dp = WIDE, pageColor: Color? = null, onClick: () -> Unit,
 ) {
     val context = LocalContext.current
     val icon = rememberAppIcon(entry, installed)
-    val color = remember(icon) { icon?.let { dominantColor(it) } } ?: Color(0xFF3DDC84)
+    val color = pageColor ?: remember(icon) { icon?.let { dominantColor(it) } } ?: Color(0xFF3DDC84)
     val width by androidx.compose.animation.core.animateDpAsState(if (expanded) opened else size, label = "capsule")
     val latest = AndroidApps.latest[entry.id]
     val loading = AndroidApps.progress[entry.id]

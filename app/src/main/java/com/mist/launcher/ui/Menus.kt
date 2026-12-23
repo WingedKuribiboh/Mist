@@ -35,12 +35,13 @@ private fun <T> List<T>.next(current: T) = this[(indexOf(current) + 1) % size]
 fun gameMenu(vm: MainViewModel, id: String) {
     vm.push(
         Overlay.Menu({ vm.item(id)?.title ?: "Game" }) {
-            val item = vm.item(id) ?: return@Menu listOf(Entry("Close") { vm.closeOverlays() })
+            val item = vm.item(id) ?: return@Menu listOf(Entry("Back") { vm.pop() })
             val meta = item.meta
             buildList {
-                add(Entry("Play") { vm.closeOverlays(); vm.play(item) })
+                if (item.rom != null && vm.data.settings.saveSyncEnabled && vm.data.settings.savesFolder.isNotEmpty()) {
+                    add(Entry("Sync save with RomM") { vm.syncSave(item) })
+                }
                 add(Entry("Favorite", onOff(meta.favorite)) { vm.editMeta(id) { copy(favorite = !favorite) } })
-                add(Entry("Collections", "${vm.data.collections.count { id in it.items }}") { membershipMenu(vm, id) })
                 add(Entry("Rename", item.title) {
                     vm.prompt("Title (blank resets)", item.title) { t -> vm.editMeta(id) { copy(title = t.ifEmpty { null }) } }
                 })
@@ -52,7 +53,22 @@ fun gameMenu(vm: MainViewModel, id: String) {
                     add(Entry("Emulator", meta.launch?.let { Emulators.describe(it, vm::appLabel) } ?: "Platform default") {
                         emulatorPicker(vm, "Emulator for this game", "Platform default") { s -> vm.editMeta(id) { copy(launch = s) } }
                     })
-                    add(Entry("Delete ROM file") {
+                }
+                add(Entry("Collections", "${vm.data.collections.count { id in it.items }}") { membershipMenu(vm, id) })
+                add(Entry("Hide", hideLabel(meta)) { hideMenu(vm, id) })
+                if (item.pkg != null) {
+                    add(Entry("App info") {
+                        vm.closeOverlays()
+                        val uri = Uri.parse("package:${item.pkg}")
+                        vm.startPlain(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))?.let(vm::toast)
+                    })
+                    add(Entry("Uninstall", destructive = true) {
+                        vm.closeOverlays()
+                        vm.startPlain(Intent(Intent.ACTION_DELETE, Uri.parse("package:${item.pkg}")))?.let(vm::toast)
+                    })
+                }
+                if (item.rom != null) {
+                    add(Entry("Delete ROM file", destructive = true) {
                         vm.confirm(
                             "Permanently delete “${item.title}” from your ROMs folder? Files it references, " +
                                 "such as .bin or .img data for a .cue, .gdi or .m3u, are not removed. This cannot be undone.",
@@ -63,28 +79,21 @@ fun gameMenu(vm: MainViewModel, id: String) {
                         }
                     })
                 }
-                add(Entry("Hide from Home", onOff(meta.hiddenFromHome)) { vm.editMeta(id) { copy(hiddenFromHome = !hiddenFromHome) } })
-                add(Entry("Hide everywhere", onOff(meta.hidden)) { vm.editMeta(id) { copy(hidden = !hidden) } })
-                if (item.gn != null) {
-                    add(Entry("Remove from Mist") {
-                        vm.confirm("Remove ${item.title} from Mist? Nothing is deleted in GameNative or Steam.", "Remove") {
-                            vm.closeOverlays()
-                            vm.removeGnGame(item.gn)
-                        }
-                    })
-                }
-                if (item.pkg != null) {
-                    add(Entry("App info") {
-                        vm.closeOverlays()
-                        val uri = Uri.parse("package:${item.pkg}")
-                        vm.start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))?.let(vm::toast)
-                    })
-                }
-                add(Entry("Close") { vm.closeOverlays() })
             }
         },
     )
 }
+
+private fun hideLabel(meta: com.mist.launcher.data.Meta) = when {
+    meta.hidden -> "Everywhere"
+    meta.hiddenFromHome -> "From Home"
+    else -> "Shown"
+}
+
+private fun hideMenu(vm: MainViewModel, id: String) = choiceMenu(
+    vm, "Hide", listOf("Shown" to 0, "From Home" to 1, "Everywhere" to 2),
+    { vm.item(id)?.meta?.let { m -> if (m.hidden) 2 else if (m.hiddenFromHome) 1 else 0 } ?: 0 },
+) { v -> vm.editMeta(id) { copy(hiddenFromHome = v >= 1, hidden = v == 2) } }
 
 private fun membershipMenu(vm: MainViewModel, id: String) = vm.menu("Collections") {
     vm.data.collections.map { c ->
@@ -169,11 +178,14 @@ fun searchLibrary(vm: MainViewModel) = vm.prompt("Search library", vm.search) {
 /** The download queue: what is running with its speed, what is waiting, and what has finished. */
 fun downloadsMenu(vm: MainViewModel) {
     vm.menu("Downloads") {
-        val list = vm.downloads.toList()
-        val active = list.firstOrNull { it.state == MainViewModel.Download.State.ACTIVE }
+        val games = vm.downloads.toList()
+        val firmware = vm.firmwareDownloads.toList()
+        val active = (games.firstOrNull { it.state == MainViewModel.Download.State.ACTIVE }?.speed ?: 0L) +
+            (firmware.firstOrNull { it.state == MainViewModel.FirmwareDownload.State.ACTIVE }?.speed ?: 0L)
         buildList {
-            if (list.isEmpty()) add(Entry("Nothing in the queue") { vm.pop() })
-            list.forEach { d ->
+            if (games.isEmpty() && firmware.isEmpty()) add(Entry("Nothing in the queue") { vm.pop() })
+            if (firmware.isNotEmpty()) add(Entry("Games", header = true))
+            games.forEach { d ->
                 val value = when (d.state) {
                     MainViewModel.Download.State.ACTIVE -> (if (d.percent >= 0) "${d.percent}%  " else "") + formatSpeed(d.speed)
                     MainViewModel.Download.State.QUEUED -> "Waiting"
@@ -181,22 +193,90 @@ fun downloadsMenu(vm: MainViewModel) {
                     MainViewModel.Download.State.FAILED -> d.error.ifEmpty { "Failed" }
                 }
                 add(Entry(d.game.name, value) {
-                    val running = d.state == MainViewModel.Download.State.ACTIVE || d.state == MainViewModel.Download.State.QUEUED
                     vm.menu(d.game.name) {
-                        listOf(
-                            Entry("Back") { vm.pop() },
-                            Entry(if (running) "Cancel download" else "Remove from list") {
-                                vm.pop()
-                                vm.cancelDownload(d)
-                            },
-                        )
+                        buildList {
+                            add(Entry("Back") { vm.pop() })
+                            if (d.state == MainViewModel.Download.State.QUEUED) {
+                                add(Entry("Download next") { vm.pop(); vm.moveDownloadUp(d) })
+                            }
+                            if (d.state == MainViewModel.Download.State.FAILED) {
+                                add(Entry("Retry") { vm.pop(); vm.retryDownload(d) })
+                            }
+                            val running = d.state == MainViewModel.Download.State.ACTIVE || d.state == MainViewModel.Download.State.QUEUED
+                            add(Entry(if (running) "Cancel download" else "Remove from list") { vm.pop(); vm.cancelDownload(d) })
+                        }
                     }
                 })
             }
-            if (list.any { it.state == MainViewModel.Download.State.DONE || it.state == MainViewModel.Download.State.FAILED }) {
-                add(Entry("Clear finished") { vm.clearFinishedDownloads() })
+            if (firmware.isNotEmpty()) {
+                add(Entry("BIOS and firmware", header = true))
+                firmware.forEach { d ->
+                    val value = when (d.state) {
+                        MainViewModel.FirmwareDownload.State.ACTIVE -> (if (d.percent >= 0) "${d.percent}%  " else "") + formatSpeed(d.speed)
+                        MainViewModel.FirmwareDownload.State.QUEUED -> "Waiting"
+                        MainViewModel.FirmwareDownload.State.DONE -> "Done"
+                        MainViewModel.FirmwareDownload.State.FAILED -> d.error.ifEmpty { "Failed" }
+                    }
+                    add(Entry(d.firmware.fileName, value) {
+                        vm.menu(d.firmware.fileName) {
+                            buildList {
+                                add(Entry("Back") { vm.pop() })
+                                if (d.state == MainViewModel.FirmwareDownload.State.QUEUED) {
+                                    add(Entry("Download next") { vm.pop(); vm.moveFirmwareUp(d) })
+                                }
+                                if (d.state == MainViewModel.FirmwareDownload.State.FAILED) {
+                                    add(Entry("Retry") { vm.pop(); vm.retryFirmwareDownload(d) })
+                                }
+                                val running = d.state == MainViewModel.FirmwareDownload.State.ACTIVE || d.state == MainViewModel.FirmwareDownload.State.QUEUED
+                                add(Entry(if (running) "Cancel download" else "Remove from list") { vm.pop(); vm.cancelFirmwareDownload(d) })
+                            }
+                        }
+                    })
+                }
             }
-            if (active != null) add(Entry("Total speed", formatSpeed(active.speed)) {})
+            if (games.any { it.state == MainViewModel.Download.State.DONE || it.state == MainViewModel.Download.State.FAILED } ||
+                firmware.any { it.state == MainViewModel.FirmwareDownload.State.DONE || it.state == MainViewModel.FirmwareDownload.State.FAILED }
+            ) {
+                add(Entry("Clear finished") { vm.clearFinishedDownloads(); vm.clearFinishedFirmware() })
+            }
+            if (active > 0) add(Entry("Total speed", formatSpeed(active)) {})
+        }
+    }
+}
+
+/** Platforms with BIOS or firmware listed on the RomM server; pick one to see its files. */
+fun biosMenu(vm: MainViewModel) {
+    if (!vm.rommConfigured) {
+        vm.toast("Connect to RomM in Settings first.")
+        return
+    }
+    vm.loadRommPlatforms()
+    vm.menu("BIOS and firmware") {
+        val platforms = vm.rommPlatforms
+        when {
+            platforms == null -> listOf(Entry("Looking\u2026") {})
+            platforms.isEmpty() -> listOf(Entry("Couldn't reach RomM") {})
+            else -> platforms.map { p -> Entry(p.name, "${p.count} games") { biosFirmwareMenu(vm, p) } }
+        }
+    }
+}
+
+private fun biosFirmwareMenu(vm: MainViewModel, platform: com.mist.launcher.data.Romm.Platform) {
+    vm.loadRommFirmware(platform.id)
+    vm.menu(platform.name) {
+        val list = vm.rommFirmware[platform.id]
+        buildList {
+            when {
+                list == null -> add(Entry("Looking\u2026") {})
+                list.isEmpty() -> add(Entry("Nothing listed for this platform") {})
+                else -> list.forEach { fw ->
+                    add(
+                        Entry(fw.fileName, (if (fw.verified) "Verified \u00b7 " else "") + size(fw.sizeBytes)) {
+                            vm.downloadFirmware(fw)
+                        },
+                    )
+                }
+            }
         }
     }
 }
@@ -216,26 +296,28 @@ fun libraryMenu(vm: MainViewModel) = vm.menu("Library") {
     val s = vm.data.settings
     val tab = vm.currentTab
     buildList {
-        add(Entry("Sort by", s.sort.label) {
-            choiceMenu(vm, "Sort by", SortMode.entries.map { it.label to it }, { vm.data.settings.sort }) { m -> vm.settings { copy(sort = m) } }
-        })
-        add(Entry("Reverse order", onOff(s.sortReversed)) { vm.settings { copy(sortReversed = !sortReversed) } })
-        add(Entry("Search", vm.search) { vm.closeOverlays(); searchLibrary(vm) })
+        add(Entry("Sort by", s.sort.label + if (s.sortReversed) " (reversed)" else "") { sortMenu(vm) })
         add(Entry("+ New collection") {
             vm.prompt("Collection name") { if (it.isNotEmpty()) vm.tabKey = "c:" + vm.createCollection(it) }
         })
         if (tab is Tab.Collection) add(Entry("Edit this collection") { collectionMenu(vm, tab.id) })
         if (tab is Tab.OfPlatform) add(Entry("Edit this platform") { platformMenu(vm, tab.id) })
-        add(Entry("+ GameNative game") { addGnFlow(vm) })
         add(Entry("Manage collections") { collectionsMenu(vm) })
         add(Entry("Manage platforms") { platformsMenu(vm) })
-        add(Entry("ROM folders") { romFoldersMenu(vm) })
         add(Entry("Rescan ROMs") { vm.closeOverlays(); vm.rescan() })
         add(Entry("Show or hide pills", "${vm.allTabs.size - vm.tabs.size} hidden") { tabsMenu(vm) })
         add(Entry("Platform-colored tabs", onOff(s.coloredTabs)) { vm.settings { copy(coloredTabs = !coloredTabs) } })
         add(Entry("Scrape artwork", vm.artStatus ?: "") { scrapeMenu(vm) })
         add(Entry("Show hidden", onOff(s.showHidden)) { vm.settings { copy(showHidden = !showHidden) } })
-        add(Entry("Close") { vm.closeOverlays() })
+    }
+}
+
+private fun sortMenu(vm: MainViewModel) = vm.menu("Sort by") {
+    val s = vm.data.settings
+    buildList {
+        add(Entry("Reverse order", onOff(s.sortReversed)) { vm.settings { copy(sortReversed = !sortReversed) } })
+        addAll(SortMode.entries.map { m -> Entry(m.label, if (m == s.sort) "✓" else "") { vm.settings { copy(sort = m) }; vm.pop() } })
+        add(Entry("Back") { vm.pop() })
     }
 }
 
