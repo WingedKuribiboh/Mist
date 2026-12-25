@@ -103,3 +103,29 @@ settings and notifications. The module also hides the system status bar. Enable 
 Framework** in scope, then reboot. Reboot again after installing a new Mist build to load panel changes.
 Disable the older "Flip2 Side Quick Settings" module so only one panel runs. Built against firmware
 `RPFlip2_V1.0.0.130`; the code is in `app/src/main/java/com/mist/launcher/sidepanel`.
+
+## Achievements (RetroAchievements and Steam)
+
+Add a [RetroAchievements](https://retroachievements.org) username and Web API key, and/or sign in to Steam with a
+[Steam Web API key](https://steamcommunity.com/dev/apikey), under **Settings > Achievements**, then **Sync
+achievements**. Every ROM is hashed with RetroAchievements' own algorithm for its platform — including disc-based
+consoles like PS2 and PSX, which only need a handful of sectors read rather than the whole image — through a vendored
+copy of their [rcheevos](https://github.com/RetroAchievements/rcheevos) library (see "Third-party code" below). A
+game's own achievement list opens from its options menu (**Y > Achievements**), and the side panel has a summary tab
+when a RetroAchievements or Steam account is set.
+
+## License
+
+Mist itself is released under the [MIT License](LICENSE).
+
+### Third-party code
+
+- [**rcheevos**](https://github.com/RetroAchievements/rcheevos) (`app/src/main/cpp/rcheevos`) — RetroAchievements'
+  own hashing library, vendored and built as a native (NDK/CMake) library so every platform is hashed with their
+  exact algorithm. © RetroAchievements.org, [MIT License](app/src/main/cpp/rcheevos/LICENSE).
+- **[LSPosed](https://github.com/LSPosed/LSPosed)** — the module framework the side panel (`app/src/main/java/com/mist/launcher/sidepanel`)
+  hooks into at runtime; Mist only compiles against its API signatures (`app/libs/xposed-stubs.jar`,
+  `framework-stubs.jar`), none of its code is included here.
+- Open-source libraries used as ordinary Gradle dependencies: [Jetpack Compose](https://developer.android.com/jetpack/compose)
+  and [AndroidX](https://developer.android.com/jetpack/androidx) (Apache License 2.0), and
+  [ZXing](https://github.com/zxing/zxing) (Apache License 2.0), for the Steam sign-in QR code.
