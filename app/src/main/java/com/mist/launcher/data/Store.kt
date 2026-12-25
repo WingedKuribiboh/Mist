@@ -72,6 +72,8 @@ class Store(context: Context) {
                 .put("rommPass", s.rommPass)
                 .put("steamProfile", s.steamProfile)
                 .put("steamKey", s.steamKey)
+                .put("raUsername", s.raUsername)
+                .put("raApiKey", s.raApiKey)
                 .put("gnFolder", s.gnFolder)
                 .put("biosFolder", s.biosFolder)
                 .put("deviceId", s.deviceId)
@@ -155,6 +157,8 @@ class Store(context: Context) {
                 rommPass = s.optString("rommPass"),
                 steamProfile = s.optString("steamProfile"),
                 steamKey = s.optString("steamKey"),
+                raUsername = s.optString("raUsername"),
+                raApiKey = s.optString("raApiKey"),
                 gnFolder = s.optString("gnFolder"),
                 biosFolder = s.optString("biosFolder"),
                 deviceId = s.optString("deviceId"),

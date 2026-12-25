@@ -41,6 +41,10 @@ fun gameMenu(vm: MainViewModel, id: String) {
                 if (item.rom != null && vm.data.settings.saveSyncEnabled && vm.data.settings.savesFolder.isNotEmpty()) {
                     add(Entry("Sync save with RomM") { vm.syncSave(item) })
                 }
+                if (item.rom != null || item.gn != null) {
+                    val progress = vm.achievementsFor(id)
+                    add(Entry("Achievements", progress?.let { "${it.unlocked}/${it.total}" } ?: "Not synced yet") { vm.openAchievements(id) })
+                }
                 add(Entry("Favorite", onOff(meta.favorite)) { vm.editMeta(id) { copy(favorite = !favorite) } })
                 add(Entry("Rename", item.title) {
                     vm.prompt("Title (blank resets)", item.title) { t -> vm.editMeta(id) { copy(title = t.ifEmpty { null }) } }

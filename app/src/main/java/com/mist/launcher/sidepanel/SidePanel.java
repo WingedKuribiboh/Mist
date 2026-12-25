@@ -8,11 +8,20 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -34,6 +43,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -81,6 +91,63 @@ final class SidePanel {
     private static final String APPS = "mist:apps";
     private static final String AUTO_LAYOUT = "mist:autolayout";
     private static final String VIBRATION = "mist:vibration";
+    /** Each row's index into [achRows]: a game's own achievements while one is playing or hand-picked
+     * from the list below, else the found-on-device games and their progress. */
+    private static final String ACH_PREFIX = "mist:ach:";
+    /** The single row shown when an individual achievement (from [#achRows]) is picked, to see its own
+     * description — a local-only view, built from [achRows] again rather than a fresh ThemeProvider call. */
+    private static final String ACH_DETAIL = "mist:achdetail";
+    private final List<AchRow> achRows = new ArrayList<>();
+    /** The achievement picked by hand from a game's own list, to see its own description; null for "no
+     * single achievement open" (showing that game's full list instead). */
+    private AchRow achFocused;
+    /** The game picked by hand from the achievements tab's own found-games list, to show its achievements
+     * instead of whatever is currently playing; null for "nothing hand-picked" (go by [achShowList] and
+     * whether a game's actually running). */
+    private String achPicked;
+    /** Backs out of the achievements tab's own detail view even while a game is still running, which has
+     * no "back" of its own since it isn't a choice the player made — only pressing B on that view sets this,
+     * and only picking a game from the list, or reopening the panel, clears it again. */
+    private boolean achShowList;
+    /** Whether the achievements tab is currently a single game's own list rather than the found-games
+     * list, so B knows there's something to back out of; set each time [#addAchievementsTab] runs. */
+    private boolean achDetail;
+    /** This row's own art, decoded once from its cached local file and kept for as long as the panel's
+     * open; cheap enough for the small lists involved, and spares a disk read every 300ms refresh tick. */
+    private final Map<String, Bitmap> artCache = new HashMap<>();
+    /** The Achievements tab's own icon, drawn once (bindIcon() runs every 300ms refresh tick, so building
+     * it fresh each time would be wasted work for a drawable that never changes). */
+    private Drawable achievementsIcon;
+
+    private static final class AchRow {
+        final String label;
+        final String value;
+        final boolean complete;
+        /** Set only on a game-summary row (the found-games list), so clicking it can drill into that
+         * game's own achievements; null for an individual achievement row. */
+        final String itemId;
+        /** A small base64 JPEG of this row's own art ([ThemeProvider]'s own thumbnail of the file
+         * [com.mist.launcher.data.AchievementsCache.cacheArtwork] cached it to), or null for the generic
+         * star icon. Base64 bytes, not a file path: this process (SystemUI) can't open a file of Mist's own
+         * private storage directly, only read what Mist's own process (ThemeProvider) hands over by IPC. */
+        final String iconData;
+        /** Game-summary rows only, so the row can draw its own progress bar; -1 on an achievement row. */
+        final int unlocked;
+        final int total;
+        /** An individual achievement's own unlock criteria; empty on a game-summary row. */
+        final String description;
+
+        AchRow(String label, String value, boolean complete, String itemId, String iconData, int unlocked, int total, String description) {
+            this.label = label;
+            this.value = value;
+            this.complete = complete;
+            this.itemId = itemId;
+            this.iconData = iconData;
+            this.unlocked = unlocked;
+            this.description = description;
+            this.total = total;
+        }
+    }
     private int ticks;
     private int pressed;
 
@@ -203,6 +270,11 @@ final class SidePanel {
 
     private void add() {
         if (locked()) return;
+        // Fresh open: fall back to natural behaviour (the running game's own list if one is playing, else
+        // the found-games list) rather than remembering where a previous session's drill-down left off.
+        achPicked = null;
+        achShowList = false;
+        achFocused = null;
         loadTabs();
         if (tabs.isEmpty()) return;
         tabIndex = Math.min(tabIndex, tabs.size() - 1);
@@ -403,6 +475,235 @@ final class SidePanel {
         addTab("Performance", "performancemode", bySpec,
                 "performancemode", "fan", "battery");
         addTab("Other", null, bySpec, bySpec.keySet().toArray(new String[0]));
+        addAchievementsTab();
+    }
+
+    /** The playing game's own achievements, or (nothing playing, or it has none) every found game's
+     * progress; skipped entirely with no RetroAchievements or Steam key set, same as an empty QS tab.
+     * Added first (before "System" is even built), so it shows as the panel's first tab when present. */
+    private void addAchievementsTab() {
+        achRows.clear();
+        Bundle theme;
+        try {
+            Bundle extras = null;
+            if (achPicked != null) {
+                extras = new Bundle();
+                extras.putString("requestItemId", achPicked);
+            }
+            theme = context.getContentResolver().call(ThemeProvider.URI, "theme", currentForegroundPackage(), extras);
+        } catch (RuntimeException e) {
+            XposedBridge.log("Mist achievements: ThemeProvider.call() threw: " + e);
+            return;
+        }
+        if (theme == null) {
+            XposedBridge.log("Mist achievements: ThemeProvider.call() returned null.");
+            return;
+        }
+        try {
+            String playing = theme.getString("playingAchievements", "");
+            String picked = theme.getString("requestedAchievements", "");
+            if (achPicked != null && !picked.isEmpty()) {
+                achDetail = true;
+                addAchievementRows(new org.json.JSONObject(picked));
+            } else if (!achShowList && achPicked == null && !playing.isEmpty()) {
+                achDetail = true;
+                addAchievementRows(new org.json.JSONObject(playing));
+            } else {
+                achDetail = false;
+                achPicked = null; // Stale (that game dropped out of the cache since it was picked), or a
+                                  // deliberate "back" out of whichever list was showing.
+                org.json.JSONArray list = new org.json.JSONArray(theme.getString("achievementsIndex", "[]"));
+                for (int i = 0; i < list.length(); i++) {
+                    org.json.JSONObject g = list.getJSONObject(i);
+                    int unlocked = g.optInt("unlocked");
+                    int total = g.optInt("total");
+                    String icon = g.optString("iconUrl");
+                    achRows.add(new AchRow(g.optString("title"), unlocked + "/" + total, total > 0 && unlocked == total,
+                            g.optString("itemId"), icon.isEmpty() ? null : icon, unlocked, total, ""));
+                }
+            }
+        } catch (org.json.JSONException e) {
+            XposedBridge.log("Mist achievements: couldn't parse the achievements bundle: " + e);
+            return;
+        }
+        if (achRows.isEmpty()) {
+            XposedBridge.log("Mist achievements: bundle parsed fine but no rows came out of it.");
+            return;
+        }
+        // Reuse the tab object if one is already in the list (a mid-session refresh via
+        // [#reloadAchievementsTab]), rather than replacing it: its rail button and icon are only
+        // ever created once, in [#add]'s own loop over [tabs] as they stood when the panel opened,
+        // so a brand-new Tab here would carry a null button/icon forever, throwing out of
+        // [Tab#bindIcon] and [#highlight] (which touches every tab's button each call) on every
+        // single refresh tick and key press from then on — not just for this tab.
+        Tab tab = null;
+        for (Tab t : tabs) {
+            if (t.name.equals("Achievements")) {
+                tab = t;
+                break;
+            }
+        }
+        boolean fresh = tab == null;
+        if (fresh) tab = new Tab("Achievements");
+        else tab.rows.clear();
+        for (int i = 0; i < achRows.size(); i++) tab.rows.add(new Row(null, ACH_PREFIX + i));
+        tab.iconRow = tab.rows.get(0);
+        if (fresh) tabs.add(0, tab);
+        XposedBridge.log("Mist achievements: " + (fresh ? "added" : "refreshed") + " tab with " + achRows.size() + " row(s).");
+    }
+
+    /** One game's own achievement list (not the found-games summary), from a "playingAchievements" or
+     * "requestedAchievements" record — both the same shape, written by [com.mist.launcher.data.AchievementsCache]. */
+    private void addAchievementRows(org.json.JSONObject game) throws org.json.JSONException {
+        org.json.JSONArray list = game.optJSONArray("achievements");
+        for (int i = 0; list != null && i < list.length(); i++) {
+            org.json.JSONObject a = list.getJSONObject(i);
+            boolean earned = a.optBoolean("earned");
+            String icon = a.optString("iconUrl");
+            achRows.add(new AchRow(a.optString("title"), earned ? "Earned" : "Locked", earned,
+                    null, icon.isEmpty() ? null : icon, -1, -1, a.optString("description")));
+        }
+    }
+
+    /** Clears whatever Achievements tab is currently built and adds a fresh one from the latest bridge
+     * data (a different game, if [achPicked] just changed, or back to the list if it was cleared), then
+     * re-shows it so the change is visible at once rather than waiting for the next 300ms refresh tick. */
+    private void reloadAchievementsTab() {
+        addAchievementsTab();
+        for (int i = 0; i < tabs.size(); i++) {
+            if (tabs.get(i).name.equals("Achievements")) {
+                showTab(i);
+                return;
+            }
+        }
+    }
+
+    /** Swaps the currently-shown achievements tab for a single row showing [achFocused]'s own unlock
+     * criteria — no ThemeProvider round trip, since [achRows] (the game's full list) already has it. */
+    private void showAchievementDetail() {
+        for (int i = 0; i < tabs.size(); i++) {
+            if (tabs.get(i).name.equals("Achievements")) {
+                Tab tab = tabs.get(i);
+                tab.rows.clear();
+                tab.rows.add(new Row(null, ACH_DETAIL));
+                tab.iconRow = tab.rows.get(0);
+                showTab(i);
+                return;
+            }
+        }
+    }
+
+    /** Backs [showAchievementDetail] out to the game's own full list, from the same [achRows] — again, no
+     * ThemeProvider round trip, since nothing about the list itself has changed. */
+    private void showAchievementList() {
+        for (int i = 0; i < tabs.size(); i++) {
+            if (tabs.get(i).name.equals("Achievements")) {
+                Tab tab = tabs.get(i);
+                tab.rows.clear();
+                for (int j = 0; j < achRows.size(); j++) tab.rows.add(new Row(null, ACH_PREFIX + j));
+                if (!tab.rows.isEmpty()) tab.iconRow = tab.rows.get(0);
+                showTab(i);
+                return;
+            }
+        }
+    }
+
+    /** This row's own art, decoded once from its cached local file ([AchRow#iconPath]) and kept for as
+     * long as the panel's open. Null for "no art" (none cached, or decoding it failed) as much as for
+     * "hasn't been tried yet" — [artCache] tracks the difference by whether the key is present at all,
+     * so a bad file is never retried every 300ms refresh tick. */
+    /** A trophy cup, drawn flat and solid (not the system's full-colour emoji) so it tints the same way
+     * every other monochrome icon in this panel does: [ImageView.setImageTintList]'s default SRC_IN mode
+     * replaces every opaque pixel with the tint colour and keeps the anti-aliased edges, so this bitmap's
+     * own fill colour doesn't matter — only its silhouette does. */
+    private Drawable trophyIcon() {
+        if (achievementsIcon != null) return achievementsIcon;
+        int size = dp(22);
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bmp);
+        // Drawn smaller than the full canvas and centred: every other icon here is a system vector
+        // drawable, which already carries its own built-in padding inside the same 22dp bounds, so a
+        // shape drawn edge-to-edge (as this one originally was) reads as noticeably larger beside them.
+        float scale = 0.72f;
+        canvas.translate(size * (1 - scale) / 2f, size * (1 - scale) / 2f);
+        canvas.scale(scale, scale);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setStyle(Paint.Style.FILL);
+        float cx = size / 2f;
+        // The cup itself: a wide lip narrowing down to the neck, the classic trophy silhouette.
+        float cupTop = size * 0.06f;
+        float cupBottom = size * 0.5f;
+        float lipHalf = size * 0.34f;
+        float neckHalf = size * 0.13f;
+        Path cup = new Path();
+        cup.moveTo(cx - lipHalf, cupTop);
+        cup.lineTo(cx + lipHalf, cupTop);
+        cup.lineTo(cx + neckHalf, cupBottom);
+        cup.lineTo(cx - neckHalf, cupBottom);
+        cup.close();
+        canvas.drawPath(cup, paint);
+        // The two handles, open loops at each side of the cup.
+        Paint handle = new Paint(Paint.ANTI_ALIAS_FLAG);
+        handle.setStyle(Paint.Style.STROKE);
+        handle.setStrokeWidth(size * 0.08f);
+        handle.setStrokeCap(Paint.Cap.ROUND);
+        float handleR = size * 0.13f;
+        float handleCy = cupTop + (cupBottom - cupTop) * 0.4f;
+        android.graphics.RectF left = new android.graphics.RectF(
+                cx - lipHalf - handleR * 1.5f, handleCy - handleR, cx - lipHalf + handleR * 0.5f, handleCy + handleR);
+        canvas.drawArc(left, 90, 200, false, handle);
+        android.graphics.RectF right = new android.graphics.RectF(
+                cx + lipHalf - handleR * 0.5f, handleCy - handleR, cx + lipHalf + handleR * 1.5f, handleCy + handleR);
+        canvas.drawArc(right, -90, -200, false, handle);
+        // The stem and base beneath the cup.
+        float stemW = size * 0.08f;
+        canvas.drawRect(cx - stemW, cupBottom, cx + stemW, size * 0.8f, paint);
+        float baseW = size * 0.26f;
+        canvas.drawRoundRect(cx - baseW, size * 0.8f, cx + baseW, size * 0.92f, size * 0.03f, size * 0.03f, paint);
+        achievementsIcon = new BitmapDrawable(context.getResources(), bmp);
+        return achievementsIcon;
+    }
+
+    private Bitmap decodeArt(String base64) {
+        if (base64 == null) return null;
+        if (artCache.containsKey(base64)) return artCache.get(base64);
+        Bitmap decoded = null;
+        try {
+            byte[] bytes = android.util.Base64.decode(base64, android.util.Base64.NO_WRAP);
+            decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+        artCache.put(base64, decoded);
+        return decoded;
+    }
+
+    /** The package most recently brought to the front, the same way the app switcher finds its own list;
+     * null with nothing to go on, which just means the panel falls back to "every found game". */
+    private String currentForegroundPackage() {
+        try {
+            Class<?> atm = Class.forName("android.app.ActivityTaskManager");
+            Object manager = atm.getMethod("getInstance").invoke(null);
+            List<?> recent = (List<?>) atm.getMethod("getRecentTasks", int.class, int.class, int.class)
+                    .invoke(manager, 8, android.app.ActivityManager.RECENT_IGNORE_UNAVAILABLE, 0);
+            android.content.pm.PackageManager pm = context.getPackageManager();
+            android.content.pm.ResolveInfo home = pm.resolveActivity(
+                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0);
+            String homePackage = home == null ? "" : home.activityInfo.packageName;
+            for (Object o : recent) {
+                android.app.ActivityManager.RecentTaskInfo info = (android.app.ActivityManager.RecentTaskInfo) o;
+                if (info.baseIntent.getComponent() == null) continue;
+                String pkg = info.baseIntent.getComponent().getPackageName();
+                if (pkg.equals(homePackage) || pkg.equals("com.android.systemui")
+                        || pkg.equals("com.android.launcher3") || info.baseIntent.hasCategory(Intent.CATEGORY_HOME)) {
+                    continue;
+                }
+                return pkg;
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(t);
+        }
+        return null;
     }
 
     private void addTab(String name, String iconSpec, Map<String, Object> bySpec,
@@ -442,7 +743,8 @@ final class SidePanel {
             row.column = joins ? 1 : 0;
             if (row.group == null) {
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(row.slider != null ? 92 : 52));
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        row.spec.equals(ACH_DETAIL) ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(row.slider != null ? 92 : 52));
                 lp.setMargins(dp(12), dp(4), dp(12), dp(4));
                 list.addView(row.view, lp);
                 pair = null;
@@ -627,6 +929,16 @@ final class SidePanel {
         } else if (key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_BACK) {
             if (onRail) {
                 close(true);
+            } else if (achFocused != null && tabs.get(tabIndex).name.equals("Achievements")) {
+                // Back out of one achievement's own unlock criteria to the game's full list.
+                achFocused = null;
+                showAchievementList();
+            } else if (achDetail && tabs.get(tabIndex).name.equals("Achievements")) {
+                // Back out of a game's own list (hand-picked, or shown automatically because it's the one
+                // running) to the found-games list, rather than to the rail.
+                achPicked = null;
+                achShowList = true;
+                reloadAchievementsTab();
             } else {
                 onRail = true;
                 highlight();
@@ -760,6 +1072,14 @@ final class SidePanel {
         }
 
         void bindIcon() {
+            if (name.equals("Achievements")) {
+                // Not from a QS tile at all, so this tab needs its own fixed icon rather than one read off
+                // iconRow (which, for this tab, is always one of its own non-tile achievement rows).
+                icon.setImageDrawable(trophyIcon());
+                icon.setImageTintList(ColorStateList.valueOf(Style.TEXT));
+                return;
+            }
+            if (iconRow == null || iconRow.tile == null) return;
             Object state = call(iconRow.tile, "getState", new Class<?>[0]);
             if (state != null) icon.setImageDrawable(drawableOf(state));
         }
@@ -782,6 +1102,9 @@ final class SidePanel {
         private Levels levels;
         private Levels.Snapshot snapshot;
         NotchSlider slider;
+        /** A game-summary achievements row's own progress bar; null everywhere else. */
+        private View achBarTrack;
+        private View achBarFill;
 
         Row(Object tile, String spec) {
             this.tile = tile;
@@ -800,6 +1123,14 @@ final class SidePanel {
             if (spec.equals("performancemode") || spec.equals("fan")) addSlider(texts);
             if (spec.equals(BRIGHTNESS)) addBrightness(texts);
             if (spec.equals(VIBRATION)) addVibration(texts);
+            if (spec.startsWith(ACH_PREFIX)) addAchievementBar(texts, spec);
+            if (spec.equals(ACH_DETAIL)) {
+                // Its own description can run to a sentence or two, unlike every other row's one-liner.
+                value.setSingleLine(false);
+                value.setMaxLines(6);
+                value.setEllipsize(null);
+                texts.setPadding(dp(12), dp(10), dp(8), dp(10));
+            }
 
             if (slider != null) {
                 // The slider replaces the pop-up and its chevron.
@@ -870,6 +1201,21 @@ final class SidePanel {
             texts.addView(slider, lp);
         }
 
+        /** A game-summary row's own thin progress bar, under its "x/y" text; nothing on an individual
+         * achievement row (an [AchRow] with no total of its own, [AchRow#total] < 0). */
+        private void addAchievementBar(LinearLayout texts, String spec) {
+            AchRow row = achRows.get(Integer.parseInt(spec.substring(ACH_PREFIX.length())));
+            if (row.total < 0) return;
+            achBarTrack = new FrameLayout(context);
+            achBarTrack.setBackground(rounded(Style.TRACK, 3));
+            achBarFill = new View(context);
+            achBarFill.setBackground(rounded(Style.ACCENT_DEEP, 3));
+            ((FrameLayout) achBarTrack).addView(achBarFill, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(5));
+            lp.topMargin = dp(5);
+            texts.addView(achBarTrack, lp);
+        }
+
         /** Leaves the row as a pop-up opener if the firmware internals have changed. */
         private void addSlider(LinearLayout texts) {
             try {
@@ -937,6 +1283,23 @@ final class SidePanel {
 
         void click() {
             if (slider != null) return;
+            if (spec.startsWith(ACH_PREFIX)) {
+                AchRow row = achRows.get(Integer.parseInt(spec.substring(ACH_PREFIX.length())));
+                if (row.itemId != null) {
+                    // A game-summary row: open its own achievement list.
+                    achPicked = row.itemId;
+                    achShowList = false;
+                    achFocused = null;
+                    reloadAchievementsTab();
+                } else {
+                    // An individual achievement: show its own unlock criteria, right here — no need to
+                    // refetch anything, [achRows] (the game's full list) already has it.
+                    achFocused = row;
+                    showAchievementDetail();
+                }
+                return;
+            }
+            if (spec.equals(ACH_DETAIL)) return;
             if (spec.equals(APPS)) {
                 close(false);
                 if (Hook.switcher != null) Hook.switcher.toggle();
@@ -962,7 +1325,7 @@ final class SidePanel {
         }
 
         void settings() {
-            if (spec.equals(AUTO_LAYOUT)) return;
+            if (spec.equals(AUTO_LAYOUT) || spec.startsWith(ACH_PREFIX) || spec.equals(ACH_DETAIL)) return;
             if (spec.equals(APPS)) {
                 click();
                 return;
@@ -978,6 +1341,71 @@ final class SidePanel {
         }
 
         void bind() {
+            if (spec.startsWith(ACH_PREFIX)) {
+                AchRow row = achRows.get(Integer.parseInt(spec.substring(ACH_PREFIX.length())));
+                label.setText(row.label);
+                value.setText(row.value);
+                value.setVisibility(View.VISIBLE);
+                Bitmap art = decodeArt(row.iconData);
+                boolean locked = row.total < 0 && !row.complete;
+                if (art != null) {
+                    icon.setImageDrawable(new BitmapDrawable(context.getResources(), art));
+                    icon.setImageTintList(null);
+                    // An individual achievement's own badge art is greyed out, not just dimmed, while
+                    // locked — same idea as RA's own site and most other achievement UIs.
+                    if (locked) {
+                        ColorMatrix grey = new ColorMatrix();
+                        grey.setSaturation(0f);
+                        icon.setColorFilter(new ColorMatrixColorFilter(grey));
+                        icon.setAlpha(0.6f);
+                    } else {
+                        icon.setColorFilter(null);
+                        icon.setAlpha(1f);
+                    }
+                } else {
+                    icon.setColorFilter(null);
+                    icon.setImageDrawable(context.getDrawable(row.complete ? android.R.drawable.btn_star_big_on : android.R.drawable.btn_star_big_off));
+                    icon.setImageTintList(ColorStateList.valueOf(row.complete ? Style.ACCENT : Style.DIM));
+                    icon.setAlpha(1f);
+                }
+                if (achBarTrack != null && row.total >= 0) {
+                    int w = achBarTrack.getWidth();
+                    if (w > 0) {
+                        int filled = Math.max(0, Math.min(row.unlocked, row.total));
+                        FrameLayout.LayoutParams fillLp = (FrameLayout.LayoutParams) achBarFill.getLayoutParams();
+                        fillLp.width = Math.round(w * (filled / (float) Math.max(row.total, 1)));
+                        achBarFill.setLayoutParams(fillLp);
+                    }
+                }
+                return;
+            }
+            if (spec.equals(ACH_DETAIL)) {
+                AchRow row = achFocused;
+                if (row == null) return;
+                label.setText(row.label);
+                value.setText(row.description.isEmpty() ? (row.complete ? "Earned." : "Locked.") : row.description);
+                value.setVisibility(View.VISIBLE);
+                Bitmap art = decodeArt(row.iconData);
+                if (art != null) {
+                    icon.setImageDrawable(new BitmapDrawable(context.getResources(), art));
+                    icon.setImageTintList(null);
+                    if (!row.complete) {
+                        ColorMatrix grey = new ColorMatrix();
+                        grey.setSaturation(0f);
+                        icon.setColorFilter(new ColorMatrixColorFilter(grey));
+                        icon.setAlpha(0.6f);
+                    } else {
+                        icon.setColorFilter(null);
+                        icon.setAlpha(1f);
+                    }
+                } else {
+                    icon.setColorFilter(null);
+                    icon.setImageDrawable(context.getDrawable(row.complete ? android.R.drawable.btn_star_big_on : android.R.drawable.btn_star_big_off));
+                    icon.setImageTintList(ColorStateList.valueOf(row.complete ? Style.ACCENT : Style.DIM));
+                    icon.setAlpha(1f);
+                }
+                return;
+            }
             if (spec.equals(AUTO_LAYOUT)) {
                 label.setText("Auto Nintendo layout");
                 value.setVisibility(View.GONE);
