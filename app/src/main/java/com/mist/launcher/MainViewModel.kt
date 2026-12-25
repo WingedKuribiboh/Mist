@@ -1491,6 +1491,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         settings { copy(savesFolder = uri.toString()) }
     }
 
+    var openPs2MemcardFolderPicker: () -> Unit = {}
+
+    /** This should be pointed at the PS2 emulator's own folder-type memory card, not a folder Mist manages. */
+    fun onPs2MemcardFolderPicked(uri: Uri) {
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        settings { copy(ps2MemcardFolder = uri.toString()) }
+    }
+
     /** One BIOS or firmware download, the same shape as the game queue but kept separate: usually one or two
      * small files at a time, going to their own folder rather than beside any one platform's ROMs. */
     class FirmwareDownload(val firmware: Romm.Firmware) {
@@ -1739,15 +1747,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * first, so a locally-scanned ROM that also happens to sit on the server can still be linked and synced.
      * When RomM doesn't have it at all, offers to upload the ROM file itself so a link becomes possible.
      */
+    private fun isPs2(item: Item) = item.platform.id == "ps2"
+
+    /** [Settings.ps2MemcardFolder] for a PS2 item, [Settings.savesFolder] for everything else. */
+    fun saveFolderFor(item: Item) = if (isPs2(item)) data.settings.ps2MemcardFolder else data.settings.savesFolder
+
     fun syncSave(item: Item) {
         val fileName = item.rom?.name
         if (fileName == null) {
             toast("Only ROMs can sync a save with RomM.")
             return
         }
-        val root = data.settings.savesFolder
+        val root = saveFolderFor(item)
         if (root.isEmpty()) {
-            toast("Set a saves folder in Settings first.")
+            toast(if (isPs2(item)) "Set a PS2 memory card folder in Settings first." else "Set a saves folder in Settings first.")
             return
         }
         val baseName = fileName.substringBeforeLast('.')
@@ -1770,7 +1783,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 romId = match.id
                 editMeta(item.id) { copy(rommId = romId) }
             }
-            offerSyncChoice(item, client, romId, baseName, root)
+            if (isPs2(item)) offerSyncChoicePs2(item, client, romId, root) else offerSyncChoice(item, client, romId, baseName, root)
         }
     }
 
@@ -1791,7 +1804,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             editMeta(item.id) { copy(rommId = romId) }
             toast("Uploaded ${item.title} to RomM.")
-            offerSyncChoice(item, client, romId, baseName, data.settings.savesFolder)
+            if (isPs2(item)) offerSyncChoicePs2(item, client, romId, data.settings.ps2MemcardFolder)
+            else offerSyncChoice(item, client, romId, baseName, data.settings.savesFolder)
         }
     }
 
@@ -1871,6 +1885,77 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** [offerSyncChoice]'s PS2 counterpart: the local side is a whole save folder, matched by the ROM's own
+     * serial (see [Ps2Save]) rather than by file name, and what's actually synced is a zip of that folder. */
+    private suspend fun offerSyncChoicePs2(item: Item, client: Romm, romId: Int, root: String) {
+        val tree = Uri.parse(root)
+        val found = withContext(Dispatchers.IO) {
+            runCatching {
+                val serial = Ps2Save.serialFor(context, Uri.parse(item.rom!!.uri)) ?: error("Couldn't read this game's PS2 serial from its ISO.")
+                Triple(serial, Ps2Save.findSaveFolder(context, tree, serial), client.saves(romId).maxByOrNull { it.updatedAt })
+            }
+        }.getOrElse {
+            toast("Couldn't check saves: ${it.message}")
+            return
+        }
+        val (serial, local, remote) = found
+        if (local == null && remote == null) {
+            toast("No local save found for ${item.title} (serial $serial), and RomM has none yet.")
+            return
+        }
+        menu("Sync save") {
+            buildList {
+                if (local != null) {
+                    add(
+                        Entry(
+                            "Upload to RomM",
+                            if (remote != null) (if (local.modified >= remote.updatedAt) "Local is newer" else "Local is older") else "Nothing on RomM yet",
+                        ) { pop(); uploadSaveNowPs2(item, tree, local, romId) },
+                    )
+                }
+                if (remote != null) {
+                    add(
+                        Entry(
+                            "Download from RomM",
+                            if (local != null) (if (remote.updatedAt >= local.modified) "Server is newer" else "Server is older") else "No local save yet",
+                        ) { pop(); downloadSaveNowPs2(item, tree, remote, serial) },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun uploadSaveNowPs2(item: Item, tree: Uri, local: Ps2Save.LocalSaveFolder, romId: Int) {
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) { runCatching { doUploadSavePs2(tree, local, romId, romm()) } }
+            outcome.onSuccess { toast("Uploaded ${item.title}'s save to RomM.") }
+                .onFailure { toast("Upload failed: ${it.message}") }
+        }
+    }
+
+    private fun doUploadSavePs2(tree: Uri, local: Ps2Save.LocalSaveFolder, romId: Int, client: Romm) {
+        val bytes = Ps2Save.zip(context, tree, local.doc)
+        // The folder's own name (always carrying the serial, as the emulator itself wrote it) is round-tripped
+        // through the save's file name, since it's the exact name the save must come back under to be read.
+        client.uploadSave(romId, ensureDeviceId(client), "ps2", "${local.name}.zip", bytes)
+    }
+
+    private fun downloadSaveNowPs2(item: Item, tree: Uri, save: Romm.Save, serial: String) {
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) { runCatching { doDownloadSavePs2(tree, save, serial, romm()) } }
+            outcome.onSuccess { toast("Downloaded ${item.title}'s save from RomM.") }
+                .onFailure { toast("Download failed: ${it.message}") }
+        }
+    }
+
+    private fun doDownloadSavePs2(tree: Uri, save: Romm.Save, serial: String, client: Romm) {
+        val existing = Ps2Save.findSaveFolder(context, tree, serial)
+        val folderName = save.fileName.removeSuffix(".zip").ifEmpty { serial }
+        val bytes = java.io.ByteArrayOutputStream()
+        client.downloadSave(save, ensureDeviceId(client), bytes) { _, _ -> true }
+        Ps2Save.unzip(context, tree, bytes.toByteArray(), existing?.doc, folderName)
+    }
+
     private fun uploadSaveNow(item: Item, local: LocalSave, baseName: String, romId: Int) {
         viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) { runCatching { doUploadSave(local, baseName, romId, romm()) } }
@@ -1904,7 +1989,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun canAutoSyncSave(item: Item) =
-        item.rom != null && data.settings.saveSyncEnabled && data.settings.savesFolder.isNotEmpty()
+        item.rom != null && data.settings.saveSyncEnabled && saveFolderFor(item).isNotEmpty()
 
     /** Finds (and links, if needed) [item]'s RomM rom id by file name, without any UI; null if RomM doesn't have it. */
     private fun findRommIdFor(item: Item, client: Romm, fileName: String, baseName: String): Int? {
@@ -1914,6 +1999,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Downloads [item]'s RomM save first when it looks newer than the local copy, then calls [then] either way;
      * silent except for a toast when it actually changed something, since this runs on every launch. */
+    /** Downloads [item]'s RomM save over the local one, if RomM's is actually newer; true when it did. */
+    private fun autoDownload(item: Item, romId: Int, client: Romm): Boolean {
+        val remote = client.saves(romId).maxByOrNull { it.updatedAt } ?: return false
+        if (isPs2(item)) {
+            val tree = Uri.parse(data.settings.ps2MemcardFolder)
+            val serial = Ps2Save.serialFor(context, Uri.parse(item.rom!!.uri)) ?: return false
+            val local = Ps2Save.findSaveFolder(context, tree, serial)
+            if (local != null && local.modified >= remote.updatedAt) return false
+            doDownloadSavePs2(tree, remote, serial, client)
+            return true
+        }
+        val baseName = item.rom!!.name.substringBeforeLast('.')
+        val tree = Uri.parse(data.settings.savesFolder)
+        val local = findSaveFile(platformSaveFolder(tree, item.platform.id), tree, baseName)
+        if (local != null && local.modified >= remote.updatedAt) return false
+        doDownloadSave(item, tree, remote, baseName, client)
+        return true
+    }
+
+    /** Uploads [item]'s current local save to RomM; false when there's nothing local to upload yet. */
+    private fun autoUpload(item: Item, romId: Int, client: Romm): Boolean {
+        if (isPs2(item)) {
+            val tree = Uri.parse(data.settings.ps2MemcardFolder)
+            val serial = Ps2Save.serialFor(context, Uri.parse(item.rom!!.uri)) ?: return false
+            val local = Ps2Save.findSaveFolder(context, tree, serial) ?: return false
+            doUploadSavePs2(tree, local, romId, client)
+            return true
+        }
+        val baseName = item.rom!!.name.substringBeforeLast('.')
+        val tree = Uri.parse(data.settings.savesFolder)
+        val local = findSaveFile(platformSaveFolder(tree, item.platform.id), tree, baseName) ?: return false
+        doUploadSave(local, baseName, romId, client)
+        return true
+    }
+
     private fun autoDownloadThenPlay(item: Item, then: () -> Unit) {
         viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
@@ -1922,13 +2042,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val fileName = item.rom!!.name
                     val baseName = fileName.substringBeforeLast('.')
                     val romId = findRommIdFor(item, client, fileName, baseName) ?: return@runCatching null
-                    val tree = Uri.parse(data.settings.savesFolder)
-                    val folder = platformSaveFolder(tree, item.platform.id)
-                    val local = findSaveFile(folder, tree, baseName)
-                    val remote = client.saves(romId).maxByOrNull { it.updatedAt }
-                    val downloaded = remote != null && (local == null || remote.updatedAt > local.modified)
-                    if (downloaded) doDownloadSave(item, tree, remote!!, baseName, client)
-                    Pair(romId, downloaded)
+                    Pair(romId, autoDownload(item, romId, client))
                 }
             }
             outcome.onSuccess { result ->
@@ -1951,10 +2065,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val fileName = item.rom!!.name
                     val baseName = fileName.substringBeforeLast('.')
                     val romId = findRommIdFor(item, client, fileName, baseName) ?: return@runCatching null
-                    val tree = Uri.parse(data.settings.savesFolder)
-                    val folder = platformSaveFolder(tree, item.platform.id)
-                    val local = findSaveFile(folder, tree, baseName) ?: return@runCatching null
-                    doUploadSave(local, baseName, romId, client)
+                    if (!autoUpload(item, romId, client)) return@runCatching null
                     romId
                 }
             }

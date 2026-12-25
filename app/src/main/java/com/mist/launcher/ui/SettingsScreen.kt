@@ -63,6 +63,10 @@ private fun libraryMenuSettings(vm: MainViewModel): List<Entry> {
         Entry("Rescan ROMs", "${vm.data.roms.size} found") { vm.rescan() },
         Entry("Platforms and emulators", "${vm.data.platforms.size}") { platformsMenu(vm) },
         Entry("Saves folder", s.savesFolder.let { if (it.isEmpty()) "Not set" else RomScanner.folderLabel(it) }) { vm.openSavesFolderPicker() },
+        Entry(
+            "PS2 memory card folder",
+            s.ps2MemcardFolder.let { if (it.isEmpty()) "Not set" else RomScanner.folderLabel(it) },
+        ) { vm.openPs2MemcardFolderPicker() },
         Entry("Sync saves with RomM", onOff(s.saveSyncEnabled)) { vm.settings { copy(saveSyncEnabled = !saveSyncEnabled) } },
         Entry("Download save on launch", onOff(s.syncOnLaunch)) { vm.settings { copy(syncOnLaunch = !syncOnLaunch) } },
         Entry("Upload save on exit", onOff(s.syncOnExit)) { vm.settings { copy(syncOnExit = !syncOnExit) } },

@@ -45,6 +45,9 @@ class MainActivity : ComponentActivity() {
     private val savesFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.onSavesFolderPicked(uri)
     }
+    private val ps2MemcardFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.onPs2MemcardFolderPicked(uri)
+    }
     private val imagePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.onImagePicked(uri)
     }
@@ -65,6 +68,7 @@ class MainActivity : ComponentActivity() {
         vm.openArtFolderPicker = { runCatching { artFolderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
         vm.openBiosFolderPicker = { runCatching { biosFolderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
         vm.openSavesFolderPicker = { runCatching { savesFolderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
+        vm.openPs2MemcardFolderPicker = { runCatching { ps2MemcardFolderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
         vm.openImagePicker = { runCatching { imagePicker.launch(arrayOf("image/*")) }.onFailure { vm.toast("No file picker available.") } }
         vm.openLedCalPicker = { runCatching { ledCalPicker.launch(arrayOf("application/json")) }.onFailure { vm.toast("No file picker available.") } }
         // Asked once, the first time a download starts, so the progress notification can show.

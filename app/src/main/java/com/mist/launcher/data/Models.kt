@@ -140,6 +140,11 @@ data class Settings(
     val deviceId: String = "",
     /** Where save files live (a tree uri), structured the same way as the ROMs folder: one subfolder per platform. */
     val savesFolder: String = "",
+    /** The PS2 emulator's own folder-type memory card (a tree uri) — not a folder Mist creates itself. It
+     * holds one real subdirectory per game's save, named by the emulator (see [Ps2Save]), alongside the
+     * emulator's own "_pcsx2_superblock" file; PS2 saves can't live under [savesFolder] like other platforms'
+     * do, since a PS2 memory card is a single shared image with no per-ROM file to point at. */
+    val ps2MemcardFolder: String = "",
     /** Library-wide switch for "Sync save with RomM"; off hides it everywhere, regardless of [savesFolder]. */
     val saveSyncEnabled: Boolean = false,
     /** Checks RomM for a newer save before a game starts, and downloads it quietly if there is one. */

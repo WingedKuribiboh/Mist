@@ -38,7 +38,7 @@ fun gameMenu(vm: MainViewModel, id: String) {
             val item = vm.item(id) ?: return@Menu listOf(Entry("Back") { vm.pop() })
             val meta = item.meta
             buildList {
-                if (item.rom != null && vm.data.settings.saveSyncEnabled && vm.data.settings.savesFolder.isNotEmpty()) {
+                if (item.rom != null && vm.data.settings.saveSyncEnabled && vm.saveFolderFor(item).isNotEmpty()) {
                     add(Entry("Sync save with RomM") { vm.syncSave(item) })
                 }
                 if (item.rom != null || item.gn != null) {
