@@ -127,8 +127,11 @@ data class Settings(
     val rommPass: String = "",
     /** The Steam profile (name, id or link) whose game list the Store shows. */
     val steamProfile: String = "",
-    /** A free key from steamcommunity.com/dev/apikey, used to read the game list. */
+    /** A free key from steamcommunity.com/dev/apikey, used to read achievement progress. */
     val steamKey: String = "",
+    /** A RetroAchievements username and its site-generated Web API key, used to read ROM achievement progress. */
+    val raUsername: String = "",
+    val raApiKey: String = "",
     /** The folder GameNative exports its game markers to (a tree uri); Mist reads it to find GameNative's games. */
     val gnFolder: String = "",
     /** Where downloaded BIOS and firmware files are written (a tree uri); wherever the emulators expect them. */

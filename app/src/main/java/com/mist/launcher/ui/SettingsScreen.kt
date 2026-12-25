@@ -156,6 +156,7 @@ fun SettingsScreen(vm: MainViewModel) {
         add(Category("Library") { libraryMenuSettings(vm) })
         add(Category("Artwork") { artworkMenuSettings(vm) })
         add(Category("Store") { storeMenu(vm) })
+        add(Category("Achievements") { achievementsMenu(vm) })
         add(Category("Controller and sound") { controlsMenu(vm) })
         add(Category("Keyboard") { keyboardMenu(vm) })
         add(Category("Theme") { themeMenu(vm) })
@@ -244,6 +245,27 @@ private fun storeMenu(vm: MainViewModel): List<Entry> {
             },
         ) { vm.openSteamLogin() },
         Entry("Sign out of Steam", "") { vm.signOutOfSteam() },
+    )
+}
+
+private fun achievementsMenu(vm: MainViewModel): List<Entry> {
+    val s = vm.data.settings
+    val games = vm.achievementGames()
+    return listOf(
+        Entry("RetroAchievements", header = true),
+        Entry("Username", s.raUsername.ifEmpty { "Not set" }) {
+            vm.prompt("RetroAchievements username") { v -> vm.settings { copy(raUsername = v.trim()) } }
+        },
+        Entry("RetroAchievements Web API key", if (s.raApiKey.isEmpty()) "Not set" else "Saved") {
+            vm.prompt("Web API key, from your RetroAchievements Settings page") { v -> vm.settings { copy(raApiKey = v.trim()) } }
+        },
+        Entry("Steam", header = true),
+        Entry("Account", if (s.steamRefresh.isEmpty()) "Sign in under Store first" else "Signed in") {},
+        Entry("Steam Web API key", if (s.steamKey.isEmpty()) "Needed \u2014 get one free" else "Saved") {
+            vm.prompt("Web API key, from steamcommunity.com/dev/apikey") { v -> vm.settings { copy(steamKey = v.trim()) } }
+        },
+        Entry("Sync", header = true),
+        Entry("Sync achievements", vm.achievementsStatus ?: "${games.size} game(s) found") { vm.syncAchievements() },
     )
 }
 

@@ -110,6 +110,12 @@ fun AppRoot(vm: MainViewModel) = MistTheme {
             OverlayHost(vm)
             return@Box
         }
+        val achievementsItemId = vm.achievementsItemId
+        if (achievementsItemId != null) {
+            AchievementsScreen(vm, achievementsItemId)
+            OverlayHost(vm)
+            return@Box
+        }
         HeroBackground(vm)
         // A Store platform page's colour, from the very top of the screen down.
         vm.pageTint?.let {

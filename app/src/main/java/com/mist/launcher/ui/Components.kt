@@ -196,7 +196,7 @@ fun ScreenFocusable(
     LaunchedEffect(vm.focusTick, isTarget) {
         // A tile that scrolls back into view after focus has moved on still carries an out-of-date "target" flag;
         // only act on a request that has not been handled yet, or focus would snap back to it.
-        if (isTarget && vm.overlays.isEmpty() && !vm.sidebarOpen && (vm.focusHandledTick != vm.focusTick || vm.focusedKey == key)) {
+        if (isTarget && vm.overlays.isEmpty() && !vm.sidebarOpen && vm.achievementsItemId == null && (vm.focusHandledTick != vm.focusTick || vm.focusedKey == key)) {
             vm.focusHandledTick = vm.focusTick
             withFrameNanos { }
             val gainsBefore = vm.focusGains
@@ -204,7 +204,7 @@ fun ScreenFocusable(
             // A request made while the menu is still fading out can be lost; ask again once it has gone.
             // Only if nothing at all took focus meanwhile, or this would pull focus back from where the user moved on to.
             kotlinx.coroutines.delay(450)
-            if (vm.focusGains == gainsBefore && vm.overlays.isEmpty() && !vm.sidebarOpen) runCatching { requester.requestFocus() }
+            if (vm.focusGains == gainsBefore && vm.overlays.isEmpty() && !vm.sidebarOpen && vm.achievementsItemId == null) runCatching { requester.requestFocus() }
         }
     }
     val currentOptions by rememberUpdatedState(options)

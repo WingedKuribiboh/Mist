@@ -159,6 +159,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val overlays = mutableStateListOf<Overlay>()
 
+    /** The game whose own achievements are shown full-screen, from its own "Achievements" game-options
+     * entry; null the rest of the time. A small popup [Overlay] would cramp a list that can run past a
+     * hundred rows (Vampire Survivors' own 501, say), each with its own description, so this is a whole
+     * screen of its own rather than another [Overlay.Menu]. */
+    var achievementsItemId by mutableStateOf<String?>(null)
+        private set
+
+    fun openAchievements(id: String) {
+        closeOverlays()
+        achievementsItemId = id
+    }
+
+    fun closeAchievements() {
+        achievementsItemId = null
+        requestFocus()
+    }
+
     /** Bumped whenever the screen should pull focus back to its remembered item. */
     var focusTick by mutableIntStateOf(0)
         private set
@@ -194,6 +211,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var scrapeJob: Job? = null
     private val artwork = ArtworkStore(app)
+
+    /** Progress text while achievements are syncing, otherwise null. */
+    var achievementsStatus by mutableStateOf<String?>(null)
+        private set
+    private var achievementsJob: Job? = null
 
     fun update(change: (AppData) -> AppData) {
         data = change(data)
@@ -268,7 +290,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var sideMenu: com.mist.launcher.sidepanel.MenuView? = null
 
     fun openSidebar() {
-        if (overlays.isEmpty() && setupStep == null) sidebarOpen = true
+        if (overlays.isEmpty() && setupStep == null && achievementsItemId == null) sidebarOpen = true
     }
 
     fun closeSidebar() {
@@ -349,9 +371,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        if (overlays.isNotEmpty() || sidebarOpen || discordWeb || section != Section.HOME) com.mist.launcher.ui.Sounds.play(com.mist.launcher.ui.Sounds.Cue.BACK)
+        if (overlays.isNotEmpty() || sidebarOpen || discordWeb || achievementsItemId != null || section != Section.HOME) {
+            com.mist.launcher.ui.Sounds.play(com.mist.launcher.ui.Sounds.Cue.BACK)
+        }
         when {
             overlays.isNotEmpty() -> pop()
+            achievementsItemId != null -> closeAchievements()
             sidebarOpen -> closeSidebar()
             discordWeb -> { discordWeb = false; requestFocus() }
             steamWeb -> { steamWeb = false; requestFocus() }
@@ -994,6 +1019,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             editMeta(item.id) { copy(lastPlayed = System.currentTimeMillis(), playCount = playCount + 1) }
             announcePlaying(item, resolvedPackage(item))
             if (canAutoSyncSave(item) && data.settings.syncOnExit) pendingAutoUpload = item.id
+            val s = data.settings
+            if ((s.raUsername.isNotEmpty() && s.raApiKey.isNotEmpty()) || (s.steamRefresh.isNotEmpty() && s.steamKey.isNotEmpty())) {
+                achievementsSyncPending = true
+            }
         }
     }
 
@@ -1045,6 +1074,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         context.getSharedPreferences("mist_overlay", android.content.Context.MODE_PRIVATE).edit()
             .putString("playingTitle", item.title)
             .putString("playingPackage", pkg ?: "")
+            .putString("playingItemId", item.id)
             .apply()
         val logo = item.meta.logo
         viewModelScope.launch(Dispatchers.IO) {
@@ -1084,6 +1114,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     byPkg.forEach { (pkg, item) ->
                         put(pkg, JSONObject().apply {
                             put("title", item.title)
+                            put("id", item.id)
                             accentColorFor(item)?.let { put("color", it) }
                         })
                     }
@@ -2116,6 +2147,210 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stopScrape() {
         scrapeJob?.cancel()
+    }
+
+    fun stopAchievementsSync() {
+        achievementsJob?.cancel()
+    }
+
+    /** Games found on device with RetroAchievements or Steam achievement data, from the last sync. */
+    fun achievementGames(): List<com.mist.launcher.data.AchievementGame> = com.mist.launcher.data.AchievementsCache.load(context)
+
+    fun achievementsFor(itemId: String) = achievementGames().firstOrNull { it.itemId == itemId }
+
+    /**
+     * Matches every ROM and Steam game actually on the device against RetroAchievements and Steam,
+     * fetches each match's achievement list and this account's unlock state, and caches the result so
+     * the quick panel (and Mist itself) can show it without a live network call. Only a game whose ROM
+     * is still in [data.roms], or whose Steam game is still in [data.steamGames], is ever shown — nothing
+     * the account owns elsewhere but isn't actually found here.
+     */
+    /** [quiet] for an automatic sync (after exiting a game): no "already syncing"/no-account toasts, and
+     * no result toast either, since the player isn't watching Settings for it. */
+    fun syncAchievements(quiet: Boolean = false) {
+        if (achievementsStatus != null) {
+            if (!quiet) toast("Achievements are already syncing.")
+            return
+        }
+        val s = data.settings
+        val wantRa = s.raUsername.isNotEmpty() && s.raApiKey.isNotEmpty()
+        val wantSteam = s.steamRefresh.isNotEmpty() && s.steamKey.isNotEmpty()
+        if (!wantRa && !wantSteam) {
+            if (!quiet) toast("Add a RetroAchievements account, or sign in to Steam and add its key, in Settings first.")
+            return
+        }
+        achievementsStatus = "Finding games…"
+        achievementsJob = viewModelScope.launch {
+            val found = mutableListOf<com.mist.launcher.data.AchievementGame>()
+            try {
+                withContext(Dispatchers.IO) {
+                    if (wantRa) syncRetroAchievements(s, found)
+                    if (wantSteam) syncSteamAchievements(s, found)
+                    achievementsStatus = "Fetching art…"
+                    found.indices.forEach { i ->
+                        val g = found[i]
+                        found[i] = g.copy(
+                            iconUrl = com.mist.launcher.data.AchievementsCache.cacheArtwork(context, g.iconUrl) ?: g.iconUrl,
+                            achievements = g.achievements.map { a ->
+                                a.copy(iconUrl = com.mist.launcher.data.AchievementsCache.cacheArtwork(context, a.iconUrl) ?: a.iconUrl)
+                            },
+                        )
+                    }
+                }
+                com.mist.launcher.data.AchievementsCache.save(context, found)
+                writeAchievementsBridge(found)
+                if (!quiet) toast(if (found.isEmpty()) "No achievements found for games on this device." else "Achievements: ${found.size} game(s) matched.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!quiet) toast(e.message ?: "Couldn't sync achievements.")
+            } finally {
+                achievementsStatus = null
+            }
+        }
+    }
+
+    private var achievementsSyncPending = false
+
+    /** Called whenever Mist comes back to the front, same as [checkAutoUploadOnResume]: if the last thing
+     * launched could have moved achievement progress, re-sync quietly in the background now that it's
+     * done, rather than waiting for the player to open Settings and press the button themselves. */
+    fun checkAchievementsSyncOnResume() {
+        if (!achievementsSyncPending) return
+        achievementsSyncPending = false
+        syncAchievements(quiet = true)
+    }
+
+    /** RA has no "look this hash up" call, so each console's achievement-bearing games (with their known
+     * hashes) are fetched once and matched locally against every ROM's own hash. */
+    private suspend fun syncRetroAchievements(s: Settings, into: MutableList<com.mist.launcher.data.AchievementGame>) {
+        val roms = allItems.filter { it.rom != null }
+        if (roms.isEmpty()) {
+            android.util.Log.w("Achievements", "RA: no ROMs in the library at all.")
+            return
+        }
+        com.mist.launcher.data.NativeHash.initialize(context)
+        achievementsStatus = "Looking up RetroAchievements consoles…"
+        val consoles = runCatching { com.mist.launcher.data.RetroAchievements.consoleNames(s.raUsername, s.raApiKey) }
+            .onFailure { android.util.Log.w("Achievements", "RA: couldn't fetch the console list.", it) }.getOrNull()
+        if (consoles == null) return
+        android.util.Log.w("Achievements", "RA: ${consoles.size} consoles known to this account; ${roms.size} ROMs in the library.")
+        val byPlatform = roms.groupBy { it.platform.id }
+        var hashed = 0
+        var matched = 0
+        val hashCache = com.mist.launcher.data.RomHashCache.open(context)
+        for ((platformId, items) in byPlatform) {
+            val platform = items.first().platform
+            val consoleId = com.mist.launcher.data.RetroAchievements.consoleIdFor(platform, consoles)
+            if (consoleId == null) {
+                android.util.Log.w("Achievements", "RA: no console match for platform \"${platform.name}\" ($platformId, ${items.size} ROM(s)).")
+                continue
+            }
+            achievementsStatus = "Checking ${platform.name}…"
+            val games = runCatching { com.mist.launcher.data.RetroAchievements.gamesForConsole(s.raUsername, s.raApiKey, consoleId) }
+                .onFailure { android.util.Log.w("Achievements", "RA: couldn't fetch the game list for console $consoleId ($platformId).", it) }.getOrNull()
+            if (games == null) continue
+            android.util.Log.w("Achievements", "RA: console $consoleId ($platformId) has ${games.hashToGame.size} known hashes.")
+            if (games.hashToGame.isEmpty()) continue
+            for (item in items) {
+                val rom = item.rom ?: continue
+                val uri = Uri.parse(rom.uri)
+                val stat = romFileStat(uri)
+                if (stat == null) {
+                    android.util.Log.w("Achievements", "RA: couldn't stat \"${item.title}\"'s ROM file.")
+                    continue
+                }
+                val (size, modified) = stat
+                val cached = hashCache.has(rom.uri, size, modified)
+                val hash = if (cached) {
+                    hashCache.get(rom.uri, size, modified)
+                } else {
+                    // rcheevos reads only the bytes its console's own algorithm needs — a handful of
+                    // sectors even for a multi-GB disc image — so there's no size to skip past here.
+                    val fresh = runCatching { com.mist.launcher.data.NativeHash.hash(consoleId, uri) }
+                        .onFailure { android.util.Log.w("Achievements", "RA: couldn't read \"${item.title}\"'s ROM file.", it) }.getOrNull()
+                    hashCache.put(rom.uri, size, modified, fresh)
+                    fresh
+                }
+                if (cached) android.util.Log.w("Achievements", "RA: \"${item.title}\" hash unchanged since last sync, skipped re-reading.")
+                if (hash == null) continue
+                hashed++
+                val match = games.hashToGame[hash]
+                if (match == null) {
+                    android.util.Log.w("Achievements", "RA: \"${item.title}\" hashed to $hash, no match on console $consoleId.")
+                    continue
+                }
+                matched++
+                val progress = runCatching { com.mist.launcher.data.RetroAchievements.gameProgress(s.raUsername, s.raApiKey, match.first) }
+                    .onFailure { android.util.Log.w("Achievements", "RA: matched \"${item.title}\" to game ${match.first} but couldn't fetch progress.", it) }.getOrNull()
+                if (progress == null) continue
+                into.add(
+                    com.mist.launcher.data.AchievementGame(
+                        item.id, item.title, "ra", "https://media.retroachievements.org/Images/${progress.iconUrl.substringAfterLast('/')}",
+                        progress.unlocked, progress.total,
+                        progress.achievements.map {
+                            com.mist.launcher.data.AchievementEntry(it.id.toString(), it.title, it.description, it.badgeUrl, it.points, it.earned)
+                        },
+                    ),
+                )
+            }
+        }
+        hashCache.flush()
+        android.util.Log.w("Achievements", "RA: hashed $hashed ROM(s), matched $matched.")
+    }
+
+    /** A ROM's size and last-modified time (content-provider metadata, not a read of the file itself), used
+     * to tell [com.mist.launcher.data.RomHashCache] whether a cached hash is still good. */
+    private fun romFileStat(uri: Uri): Pair<Long, Long>? = runCatching {
+        context.contentResolver.query(
+            uri,
+            arrayOf(android.provider.DocumentsContract.Document.COLUMN_SIZE, android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED),
+            null, null, null,
+        )?.use { c -> if (c.moveToFirst()) c.getLong(0) to c.getLong(1) else null }
+    }.getOrNull()
+
+    private suspend fun syncSteamAchievements(s: Settings, into: MutableList<com.mist.launcher.data.AchievementGame>) {
+        val steamId = runCatching { com.mist.launcher.data.SteamAuth.steamId(s.steamRefresh) }
+            .onFailure { android.util.Log.w("Achievements", "Steam: couldn't read the SteamID out of the sign-in.", it) }.getOrNull()
+        if (steamId == null) return
+        val items = allItems.filter { it.gn != null && it.gn.source == "STEAM" }
+        android.util.Log.w("Achievements", "Steam: $steamId, ${items.size} Steam game(s) in the library.")
+        for (item in items) {
+            val appId = item.gn?.appId ?: continue
+            achievementsStatus = "Checking ${item.title}…"
+            val progress = runCatching { com.mist.launcher.data.SteamAchievements.progress(s.steamKey, steamId, appId) }
+                .onFailure { android.util.Log.w("Achievements", "Steam: \"${item.title}\" (app $appId) failed.", it) }.getOrNull()
+            if (progress == null) {
+                android.util.Log.w("Achievements", "Steam: \"${item.title}\" (app $appId) returned nothing (likely no achievements, or auth failed silently).")
+                continue
+            }
+            if (progress.total == 0) continue
+            into.add(
+                com.mist.launcher.data.AchievementGame(
+                    item.id, item.title, "steam", progress.achievements.firstOrNull()?.iconUrl ?: "",
+                    progress.unlocked, progress.total,
+                    progress.achievements.map {
+                        com.mist.launcher.data.AchievementEntry(it.apiName, it.name, it.description, it.iconUrl, 0, it.earned)
+                    },
+                ),
+            )
+        }
+    }
+
+    /** A compact summary SystemUI's quick-access panel can read without touching Mist's own cache file:
+     * which found games have achievement data, how far along each is, and (if one is currently playing)
+     * that game's own achievement list, ready to show first instead of the picker. */
+    private fun writeAchievementsBridge(games: List<com.mist.launcher.data.AchievementGame>) {
+        val summary = org.json.JSONArray()
+        games.forEach { g ->
+            summary.put(
+                org.json.JSONObject().put("itemId", g.itemId).put("title", g.title)
+                    .put("unlocked", g.unlocked).put("total", g.total).put("iconUrl", g.iconUrl),
+            )
+        }
+        context.getSharedPreferences("mist_overlay", android.content.Context.MODE_PRIVATE).edit()
+            .putString("achievementsIndex", summary.toString())
+            .apply()
     }
 
     fun removeArt(id: String) {

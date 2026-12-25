@@ -43,8 +43,12 @@ object SteamAuth {
         conn.setRequestProperty("User-Agent", "Mist")
         try {
             conn.outputStream.use { it.write(form.toByteArray()) }
-            if (conn.responseCode != 200) throw IOException("Steam answered ${conn.responseCode}.")
-            return JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONObject("response") ?: JSONObject()
+            if (conn.responseCode != 200) {
+                val err = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull()
+                throw IOException("Steam answered ${conn.responseCode}.${if (err.isNullOrEmpty()) "" else " $err"}")
+            }
+            val whole = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            return whole.optJSONObject("response") ?: whole
         } finally {
             conn.disconnect()
         }
@@ -74,13 +78,18 @@ object SteamAuth {
     private fun claims(jwt: String): JSONObject =
         JSONObject(String(Base64.decode(jwt.split('.')[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)))
 
+    /** The SteamID64 the sign-in's token (refresh or access, either carries it) belongs to. */
+    fun steamId(token: String): String = claims(token).getString("sub")
+
     /** A fresh access token from the long-lived refresh token, so syncing later needs no new scan. */
     fun accessFrom(refresh: String): String {
         val steamId = claims(refresh).getString("sub").toULong()
         val body = bytesField(0x0a, refresh.toByteArray()) + byteArrayOf(0x11) +
             java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN).putLong(steamId.toLong()).array()
         val reply = post("IAuthenticationService", "GenerateAccessTokenForApp", body)
-        return reply.optString("access_token").ifEmpty { throw IOException("Steam wouldn't renew the sign-in.") }
+        return reply.optString("access_token").ifEmpty {
+            throw IOException("Steam wouldn't renew the sign-in: $reply")
+        }
     }
 
     /** Every game the account owns, by name. */

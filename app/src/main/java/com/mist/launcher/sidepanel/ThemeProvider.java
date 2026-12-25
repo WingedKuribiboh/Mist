@@ -9,6 +9,11 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Base64;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -36,11 +41,14 @@ public final class ThemeProvider extends ContentProvider {
         final Bitmap art;
         /** The app it was actually handed to; empty when that could not be worked out. */
         final String pkg;
+        /** The library item id (e.g. "rom:…"), so achievement data cached under it can be found too; empty if unknown. */
+        final String itemId;
 
-        Playing(String title, Bitmap art, String pkg) {
+        Playing(String title, Bitmap art, String pkg, String itemId) {
             this.title = title;
             this.art = art;
             this.pkg = pkg;
+            this.itemId = itemId;
         }
     }
 
@@ -53,7 +61,7 @@ public final class ThemeProvider extends ContentProvider {
             if (title.isEmpty()) return null;
             byte[] art = theme.getByteArray("playingArt");
             Bitmap bitmap = art == null ? null : BitmapFactory.decodeByteArray(art, 0, art.length);
-            return new Playing(title, bitmap, theme.getString("playingPackage", ""));
+            return new Playing(title, bitmap, theme.getString("playingPackage", ""), theme.getString("playingItemId", ""));
         } catch (RuntimeException e) {
             return null;
         }
@@ -75,9 +83,11 @@ public final class ThemeProvider extends ContentProvider {
         String title = prefs.getString("playingTitle", "");
         File logo;
         Integer color = null;
+        String itemId = "";
         if (!title.isEmpty() && arg.equals(prefs.getString("playingPackage", ""))) {
             logo = new File(context.getFilesDir(), "playing_logo.png");
             if (prefs.contains("playingColor")) color = prefs.getInt("playingColor", 0);
+            itemId = prefs.getString("playingItemId", "");
         } else {
             try {
                 org.json.JSONObject index = new org.json.JSONObject(prefs.getString("playingIndex", "{}"));
@@ -85,12 +95,14 @@ public final class ThemeProvider extends ContentProvider {
                 org.json.JSONObject entry = index.getJSONObject(arg);
                 title = entry.getString("title");
                 if (entry.has("color")) color = entry.getInt("color");
+                itemId = entry.optString("id", "");
             } catch (org.json.JSONException e) {
                 return;
             }
             logo = new File(new File(context.getFilesDir(), "playing_logos"), arg.hashCode() + ".png");
         }
         theme.putString("playingTitle", title);
+        theme.putString("playingItemId", itemId);
         if (logo.exists()) {
             byte[] art = readAll(logo);
             if (art != null) theme.putByteArray("playingArt", art);
@@ -144,8 +156,73 @@ public final class ThemeProvider extends ContentProvider {
         theme.putStringArrayList("hiddenIcons",
                 new ArrayList<>(prefs.getStringSet("hiddenIcons", Collections.emptySet())));
         theme.putString("playingPackage", prefs.getString("playingPackage", ""));
+        theme.putString("achievementsIndex", embedIndexArt(prefs.getString("achievementsIndex", "[]")));
         putPlaying(getContext(), theme, prefs, arg);
+        String playingItemId = theme.getString("playingItemId", "");
+        if (!playingItemId.isEmpty()) {
+            String game = com.mist.launcher.data.AchievementsCache.forItemJson(getContext(), playingItemId);
+            if (game != null) theme.putString("playingAchievements", embedGameArt(game));
+        }
+        // The panel asking for one specific game's own achievements, picked by hand from its found-games
+        // list rather than whatever's currently running (which playingAchievements, above, already covers).
+        String requestItemId = extras == null ? null : extras.getString("requestItemId");
+        if (requestItemId != null && !requestItemId.isEmpty()) {
+            String game = com.mist.launcher.data.AchievementsCache.forItemJson(getContext(), requestItemId);
+            if (game != null) theme.putString("requestedAchievements", embedGameArt(game));
+        }
         return theme;
+    }
+
+    /** Replaces a cached game or achievement's own "iconUrl" (a `file://` path into Mist's own private
+     * storage) with a small base64 thumbnail of that same file's own content, since the panel runs inside
+     * SystemUI — a different process and UID — which cannot open a file of Mist's own private storage no
+     * matter its path; only an IPC call like this one, answered from Mist's own process, can reach it. */
+    private static String embedGameArt(String gameJson) {
+        try {
+            JSONObject g = new JSONObject(gameJson);
+            g.put("iconUrl", thumbnail(g.optString("iconUrl")));
+            JSONArray list = g.optJSONArray("achievements");
+            for (int i = 0; list != null && i < list.length(); i++) {
+                JSONObject a = list.getJSONObject(i);
+                a.put("iconUrl", thumbnail(a.optString("iconUrl")));
+            }
+            return g.toString();
+        } catch (JSONException e) {
+            return gameJson;
+        }
+    }
+
+    private static String embedIndexArt(String indexJson) {
+        try {
+            JSONArray arr = new JSONArray(indexJson);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject g = arr.getJSONObject(i);
+                g.put("iconUrl", thumbnail(g.optString("iconUrl")));
+            }
+            return arr.toString();
+        } catch (JSONException e) {
+            return indexJson;
+        }
+    }
+
+    /** A tiny base64 JPEG of a cached local art file's own content; empty on any failure (missing file,
+     * decode failure, no url at all) — the panel must never be handed a bare file:// path, which it has no
+     * way to open itself. Small on purpose: a game list or achievement list can run to 100+ rows, and all
+     * of their thumbnails travel in one Binder call, which has its own (much smaller) size ceiling. */
+    private static String thumbnail(String fileUrl) {
+        if (fileUrl == null || fileUrl.isEmpty()) return "";
+        try {
+            String path = Uri.parse(fileUrl).getPath();
+            if (path == null) return "";
+            Bitmap full = BitmapFactory.decodeFile(path);
+            if (full == null) return "";
+            Bitmap scaled = Bitmap.createScaledBitmap(full, 40, 40, true);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            scaled.compress(Bitmap.CompressFormat.JPEG, 65, out);
+            return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+        } catch (Throwable t) {
+            return "";
+        }
     }
 
     @Override

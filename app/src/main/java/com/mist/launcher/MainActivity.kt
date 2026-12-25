@@ -147,6 +147,7 @@ class MainActivity : ComponentActivity() {
         hideSystemBars()
         vm.refresh()
         vm.checkAutoUploadOnResume()
+        vm.checkAchievementsSyncOnResume()
         com.mist.launcher.sidepanel.Ambient.setVisible(true)
     }
 
@@ -182,7 +183,7 @@ class MainActivity : ComponentActivity() {
         val cancel = if (swap) KeyEvent.KEYCODE_BUTTON_A else KeyEvent.KEYCODE_BUTTON_B
         val released = event.action == KeyEvent.ACTION_UP && !event.isCanceled
         val firstDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-        val free = vm.overlays.isEmpty() && !vm.sidebarOpen && vm.setupStep == null
+        val free = vm.overlays.isEmpty() && !vm.sidebarOpen && vm.setupStep == null && vm.achievementsItemId == null
         when (event.keyCode) {
             confirm -> return super.dispatchKeyEvent(
                 KeyEvent(
@@ -195,9 +196,15 @@ class MainActivity : ComponentActivity() {
             // button here. Back from anywhere else (system navigation) keeps its normal meaning.
             KeyEvent.KEYCODE_BACK -> {
                 if (!event.isFromSource(InputDevice.SOURCE_GAMEPAD)) return super.dispatchKeyEvent(event)
-                if (released) if (vm.overlays.isEmpty()) vm.toggleSidebar() else vm.pop()
+                if (released) {
+                    when {
+                        vm.overlays.isNotEmpty() -> vm.pop()
+                        vm.achievementsItemId != null -> vm.closeAchievements()
+                        else -> vm.toggleSidebar()
+                    }
+                }
             }
-            KeyEvent.KEYCODE_BUTTON_MODE -> if (released && vm.overlays.isEmpty()) vm.toggleSidebar()
+            KeyEvent.KEYCODE_BUTTON_MODE -> if (released && vm.overlays.isEmpty() && vm.achievementsItemId == null) vm.toggleSidebar()
             KeyEvent.KEYCODE_BUTTON_L1 -> if (event.action == KeyEvent.ACTION_DOWN) trigger(-1)
             KeyEvent.KEYCODE_BUTTON_R1 -> if (event.action == KeyEvent.ACTION_DOWN) trigger(1)
             // One pull arrives both as this key and as an axis value; whichever comes first counts.
@@ -253,7 +260,7 @@ class MainActivity : ComponentActivity() {
         val now = SystemClock.uptimeMillis()
         if (now - lastTrigger < 200) return
         lastTrigger = now
-        if (vm.overlays.isEmpty() && !vm.sidebarOpen && vm.section == Section.LIBRARY) {
+        if (vm.overlays.isEmpty() && !vm.sidebarOpen && vm.achievementsItemId == null && vm.section == Section.LIBRARY) {
             com.mist.launcher.sidepanel.Cues.step()
             vm.cycleTab(step)
         }
