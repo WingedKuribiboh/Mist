@@ -1,5 +1,6 @@
 package com.mist.launcher.sidepanel;
 
+import android.animation.ValueAnimator;
 import android.app.ActivityManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -13,6 +14,7 @@ import android.graphics.Outline;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.HardwareBuffer;
@@ -20,6 +22,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -30,6 +33,7 @@ import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -40,6 +44,9 @@ import android.widget.TextView;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+
+import com.mist.launcher.PortalView;
+import com.mist.launcher.R;
 
 import de.robv.android.xposed.XposedBridge;
 
@@ -231,9 +238,11 @@ final class AppSwitcher {
         lp.setTitle("MistSwitcher");
         // The window manager moves the finished picture on the graphics chip. SystemUI draws in
         // software here, so animating the views themselves would redraw the screen every frame.
-        // After a swipe it only fades: the first card is already where the shrunk app is.
+        // After a swipe it only fades: the first card is already where the shrunk app is. Otherwise
+        // a quick fade matching the rest of Mist's own overlays, not the system dialog style's
+        // slower scale-and-fade pop.
         lp.windowAnimations = fromSwipe
-                ? android.R.style.Animation_Toast : android.R.style.Animation_Dialog;
+                ? android.R.style.Animation_Toast : R.style.Animation_MistSwitcher;
         wm.addView(root, lp);
         Cues.play(Cues.Cue.OPEN);
         enter();
@@ -586,47 +595,59 @@ final class AppSwitcher {
         }
     }
 
+    /** Same dive duration and start point as {@link com.mist.launcher.LaunchOrigin}, so a resumed app
+     * surfaces through its portal at the same moment a freshly launched one would. */
+    private static final long DIVE_MS = 760L;
+    private static final float START_AT = 0.45f;
+
     /**
-     * The card's picture grows to fill the screen, and the app is brought up underneath it. The
-     * switcher goes only once the app is there, so nothing else is seen in between.
+     * The selected card becomes the same portal Home's own launch does ({@link PortalView}), diving
+     * into the already-running app instead of starting a new one, so resuming reads as the same jump
+     * as launching a fresh one rather than its own separate effect.
      */
     private void switchTo() {
         if (selected >= tasks.size() || launching || root == null) return;
         Task task = tasks.get(selected);
+        if (task.shot == null) {
+            // Nothing to dive into yet (no snapshot loaded): resume plainly rather than not at all.
+            launching = true;
+            bringUp(task);
+            dismiss();
+            return;
+        }
         launching = true;
         int[] at = new int[2];
-        int[] base = new int[2];
         task.picture.getLocationOnScreen(at);
-        root.getLocationOnScreen(base);
-        float cardScale = task.card.getScaleX();
-        ImageView zoom = new ImageView(context);
-        zoom.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        zoom.setBackgroundColor(0xFF05070A);
-        zoom.setImageDrawable(task.picture.getDrawable());
-        root.addView(zoom, new FrameLayout.LayoutParams(root.getWidth(), root.getHeight()));
-        zoom.setPivotX(0);
-        zoom.setPivotY(0);
-        zoom.setScaleX(task.picture.getWidth() * cardScale / root.getWidth());
-        zoom.setScaleY(task.picture.getHeight() * cardScale / root.getHeight());
-        zoom.setTranslationX(at[0] - base[0]);
-        zoom.setTranslationY(at[1] - base[1]);
+        RectF from = new RectF(at[0], at[1], at[0] + task.picture.getWidth(), at[1] + task.picture.getHeight());
+        PortalView portal = new PortalView(context, task.shot, from, root.getWidth(), root.getHeight(), Style.ACCENT_DEEP);
+        root.addView(portal, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         final View showing = root;
-        zoom.animate().scaleX(1).scaleY(1).translationX(0).translationY(0).setDuration(260)
-                .setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f))
-                .withEndAction(() -> safely(() -> {
-                    if (root != showing) return;
-                    bringUp(task);
-                    main.postDelayed(() -> safely(() -> {
-                        if (root == showing) dismiss();
-                    }), 380);
-                })).start();
+        // ValueAnimator scales its own real duration by the system's animator-duration setting
+        // automatically; a Handler delay doesn't, so every wait timed off the dive has to be scaled
+        // by hand, or the portal sits frozen at its last frame until the unscaled ones catch up (the
+        // "hang" this was scaled for in the first place, e.g. the 2x-faster 0.5x most handhelds ship with).
+        float speed = Settings.Global.getFloat(context.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+        long diveMs = (long) (DIVE_MS * speed);
+        main.postDelayed(() -> safely(() -> {
+            if (root == showing) bringUp(task);
+        }), (long) (diveMs * START_AT));
+        ValueAnimator dive = ValueAnimator.ofFloat(0f, 1f);
+        dive.setDuration(DIVE_MS);
+        dive.setInterpolator(new LinearInterpolator());
+        dive.addUpdateListener(a -> portal.setFraction((Float) a.getAnimatedValue()));
+        dive.start();
+        main.postDelayed(() -> safely(() -> {
+            if (root == showing) dismiss();
+        }), diveMs + 40);
     }
 
     private void bringUp(Task task) {
         try {
             Object service = service();
+            Bundle options = android.app.ActivityOptions
+                    .makeCustomAnimation(context, R.anim.launch_in, R.anim.launch_hold).toBundle();
             service.getClass().getMethod("startActivityFromRecents", int.class, Bundle.class)
-                    .invoke(service, task.id, null);
+                    .invoke(service, task.id, options);
         } catch (Throwable t) {
             XposedBridge.log(t);
             // A task left over from before a restart can be gone; start the app afresh.

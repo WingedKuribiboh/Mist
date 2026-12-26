@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Matches the rest of Mist's own overlays (Overlays.kt's fadeIn/fadeOut): a quick fade, not the
+     system dialog's slower scale-and-fade pop. -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fromAlpha="0.0" android:toAlpha="1.0" android:duration="180"
+    android:interpolator="@android:interpolator/decelerate_cubic"/>

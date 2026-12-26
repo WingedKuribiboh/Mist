@@ -6,4 +6,11 @@
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
+
+    <!-- The side panel's app switcher window: a quick fade in/out, matching the rest of Mist's own
+         overlays, instead of the system dialog style's slower scale-and-fade pop. -->
+    <style name="Animation.MistSwitcher" parent="android:Animation">
+        <item name="android:windowEnterAnimation">@anim/switcher_enter</item>
+        <item name="android:windowExitAnimation">@anim/switcher_exit</item>
+    </style>
 </resources>
