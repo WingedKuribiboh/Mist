@@ -169,6 +169,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openAchievements(id: String) {
         closeOverlays()
         achievementsItemId = id
+        syncAchievements(quiet = true)
     }
 
     fun closeAchievements() {
@@ -2325,10 +2326,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var achievementsSyncPending = false
 
+    init {
+        watchRaOfflineProxyAwards()
+    }
+
+    /** RAOfflineProxy queues an unlock the instant it happens, even while its game is still running and
+     * Mist is only sitting in the background \u2014 so watching for that, rather than waiting for the player
+     * to return to Mist, is what makes an offline unlock show up close to instantly instead of on the next
+     * resume or manual sync. Harmless to call again: a no-op once already watching. */
+    private fun watchRaOfflineProxyAwards() {
+        com.mist.launcher.data.RaOfflineProxy.observeAwards(context) { syncAchievements(quiet = true) }
+    }
+
     /** Called whenever Mist comes back to the front, same as [checkAutoUploadOnResume]: if the last thing
      * launched could have moved achievement progress, re-sync quietly in the background now that it's
-     * done, rather than waiting for the player to open Settings and press the button themselves. */
+     * done, rather than waiting for the player to open Settings and press the button themselves. Also
+     * retries [watchRaOfflineProxyAwards], in case its permission was only just granted. */
     fun checkAchievementsSyncOnResume() {
+        watchRaOfflineProxyAwards()
         if (!achievementsSyncPending) return
         achievementsSyncPending = false
         syncAchievements(quiet = true)

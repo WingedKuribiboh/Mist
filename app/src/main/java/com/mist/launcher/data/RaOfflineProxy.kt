@@ -18,6 +18,9 @@ import org.json.JSONObject
 object RaOfflineProxy {
     private const val AUTHORITY = "com.raofflineproxy.config"
     private val URI: Uri = Uri.parse("content://$AUTHORITY")
+    private val AWARDS_URI: Uri = Uri.parse("content://$AUTHORITY/awards")
+
+    private var observing = false
 
     /** A "dangerous" permission the proxy's own manifest declares; Mist has to ask for it like any other. */
     const val READ_AWARDS_PERMISSION = "com.raofflineproxy.permission.READ_AWARDS"
@@ -46,5 +49,21 @@ object RaOfflineProxy {
             val ids = (0 until pendingArr.length()).map { pendingArr.getJSONObject(it).getInt("achievementId").toString() }.toSet()
             if (ids.isEmpty()) null else Pending(gameId, ids)
         }.getOrNull()
+    }
+
+    /** RAOfflineProxy has no broadcast for a new award, only `ContentResolver.notifyChange` on this URI
+     * (its docs say that reaches an active observer right away, and one in the background within ~10s) \u2014
+     * so this is as close to instant as its own API gets. A no-op once already watching, or before the
+     * proxy is installed and permitted (call again later, e.g. on resume, once it might be). */
+    fun observeAwards(context: Context, onChange: () -> Unit) {
+        if (observing || !isInstalled(context) || !hasPermission(context)) return
+        observing = true
+        context.contentResolver.registerContentObserver(
+            AWARDS_URI,
+            false,
+            object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) = onChange()
+            },
+        )
     }
 }

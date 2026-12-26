@@ -170,6 +170,7 @@ fun SettingsScreen(vm: MainViewModel) {
     var selectedRaw by remember { mutableIntStateOf(0) }
     // Turning developer tools off while it is the one shown must not leave this pointing past the end.
     val selected = selectedRaw.coerceIn(categories.indices)
+    LaunchedEffect(selected) { if (categories[selected].label == "Achievements") vm.syncAchievements(quiet = true) }
     val options = categories[selected].entries()
     val keys = categories.map { "s:${it.label}" } + options.map { "o:${categories[selected].label}:${it.label}" }
     val target = vm.focusedKey?.takeIf { it in keys } ?: keys.first()
