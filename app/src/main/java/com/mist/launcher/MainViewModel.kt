@@ -1493,6 +1493,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var openPs2MemcardFolderPicker: () -> Unit = {}
 
+    var requestRaOfflineProxyPermission: () -> Unit = {}
+
     /** This should be pointed at the PS2 emulator's own folder-type memory card, not a folder Mist manages. */
     fun onPs2MemcardFolderPicked(uri: Uri) {
         runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
@@ -2346,6 +2348,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .onFailure { android.util.Log.w("Achievements", "RA: couldn't fetch the console list.", it) }.getOrNull()
         if (consoles == null) return
         android.util.Log.w("Achievements", "RA: ${consoles.size} consoles known to this account; ${roms.size} ROMs in the library.")
+        val pendingAwards = com.mist.launcher.data.RaOfflineProxy.pending(context)
         val byPlatform = roms.groupBy { it.platform.id }
         var hashed = 0
         var matched = 0
@@ -2395,13 +2398,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val progress = runCatching { com.mist.launcher.data.RetroAchievements.gameProgress(s.raUsername, s.raApiKey, match.first) }
                     .onFailure { android.util.Log.w("Achievements", "RA: matched \"${item.title}\" to game ${match.first} but couldn't fetch progress.", it) }.getOrNull()
                 if (progress == null) continue
+                // RAOfflineProxy's queue is specific to whichever single game it last tracked; the server
+                // itself won't show these as earned until the proxy is back online and uploads them.
+                val notYetUploaded = pendingAwards?.takeIf { it.gameId == match.first }?.achievementIds.orEmpty()
+                val achievements = progress.achievements.map {
+                    com.mist.launcher.data.AchievementEntry(
+                        it.id.toString(), it.title, it.description, it.badgeUrl, it.points,
+                        it.earned || it.id.toString() in notYetUploaded,
+                    )
+                }
                 into.add(
                     com.mist.launcher.data.AchievementGame(
                         item.id, item.title, "ra", "https://media.retroachievements.org/Images/${progress.iconUrl.substringAfterLast('/')}",
-                        progress.unlocked, progress.total,
-                        progress.achievements.map {
-                            com.mist.launcher.data.AchievementEntry(it.id.toString(), it.title, it.description, it.badgeUrl, it.points, it.earned)
-                        },
+                        achievements.count { it.earned }, progress.total, achievements,
                     ),
                 )
             }

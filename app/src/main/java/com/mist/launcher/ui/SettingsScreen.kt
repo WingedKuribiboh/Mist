@@ -270,6 +270,14 @@ private fun achievementsMenu(vm: MainViewModel): List<Entry> {
         },
         Entry("Sync", header = true),
         Entry("Sync achievements", vm.achievementsStatus ?: "${games.size} game(s) found") { vm.syncAchievements() },
+        Entry(
+            "RAOfflineProxy",
+            when {
+                !com.mist.launcher.data.RaOfflineProxy.isInstalled(vm.context) -> "Not installed"
+                !com.mist.launcher.data.RaOfflineProxy.hasPermission(vm.context) -> "Permission needed \u2014 tap to grant"
+                else -> "Offline RetroAchievements awards included"
+            },
+        ) { vm.requestRaOfflineProxyPermission() },
     )
 }
 

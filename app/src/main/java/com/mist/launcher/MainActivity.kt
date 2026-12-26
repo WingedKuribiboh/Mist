@@ -80,6 +80,13 @@ class MainActivity : ComponentActivity() {
                 notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+        val raOfflineProxyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        vm.requestRaOfflineProxyPermission = {
+            if (com.mist.launcher.data.RaOfflineProxy.isInstalled(this) && !com.mist.launcher.data.RaOfflineProxy.hasPermission(this)) {
+                raOfflineProxyPermission.launch(com.mist.launcher.data.RaOfflineProxy.READ_AWARDS_PERMISSION)
+            }
+        }
+        vm.requestRaOfflineProxyPermission()
         setContent { AppRoot(vm) }
         openRequestedSection(intent)
     }
