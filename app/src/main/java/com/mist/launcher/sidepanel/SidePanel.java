@@ -773,11 +773,14 @@ final class SidePanel {
     private void highlight() {
         for (int i = 0; i < tabs.size(); i++) {
             Tab tab = tabs.get(i);
-            boolean current = i == tabIndex;
-            tab.button.setBackground(current && !onNotes
-                    ? onRail ? Style.focused(context, Style.ACCENT_DEEP, Style.PILL)
-                    : rounded(Style.CARD, Style.PILL) : null);
-            tab.icon.setImageTintList(ColorStateList.valueOf(current ? Style.TEXT : Style.DIM));
+            // Same look as a Mist menu row (MenuView): every icon keeps a flat card behind it, the
+            // current one tinted to the accent color, with the glow reserved for when the rail itself
+            // (rather than the list or notifications) actually has focus.
+            boolean current = i == tabIndex && !onNotes;
+            tab.button.setBackground(current && onRail
+                    ? Style.focused(context, Style.CARD, Style.RADIUS)
+                    : rounded(Style.CARD, Style.RADIUS));
+            tab.icon.setImageTintList(ColorStateList.valueOf(current ? Style.ACCENT : Style.DIM));
         }
         List<Row> rows = tabs.get(tabIndex).rows;
         for (int i = 0; i < rows.size(); i++) {
