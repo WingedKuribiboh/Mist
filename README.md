@@ -18,6 +18,25 @@ again any time from **Settings > System > Guided setup**. To do it by hand inste
 3. Optional: **Settings > System > Default home app** makes Mist your launcher.
 4. Optional: **Settings > Achievements**, add a RetroAchievements and/or Steam account to see your progress as you play.
 
+## Uninstall
+
+1. If Mist is your default home app, pick a different one first, so you aren't left without a launcher: Android's
+   own **Settings > Apps > Default apps > Home app**.
+2. If you ever set up the side panel (see **Side panel** below), its two root-level pieces live outside the APK and
+   survive uninstalling it, so remove them first: in **Magisk** (or your root manager), remove the **Mist** module
+   under Modules, and in the **LSPosed/Vector** manager turn Mist off under Modules, then reboot.
+3. If you switched to Mist Keyboard, pick another default first: Android's own **Settings > System > Languages &
+   input > On-screen keyboard**.
+4. Uninstall the app itself:
+
+   ```powershell
+   adb uninstall com.mist.launcher
+   ```
+
+   or, on the device, long-press its icon and choose **Uninstall**, or **App info > Uninstall**. This also removes
+   every Mist setting and cache, since they're kept in its own private app data — export your settings first
+   (**Settings > System > Export settings**) if you want to bring them back later or onto another device.
+
 ## Controls
 
 | Button | Action |
