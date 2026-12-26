@@ -1249,6 +1249,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }.onFailure { toast(it.message ?: "Couldn't read that file.") }
     }
 
+    var openSettingsExportPicker: () -> Unit = {}
+    var openSettingsImportPicker: () -> Unit = {}
+
+    fun onSettingsExportPicked(uri: Uri) {
+        runCatching { com.mist.launcher.data.SettingsExport.export(context, uri, data.settings) }
+            .onSuccess { toast("Settings exported.") }
+            .onFailure { toast(it.message ?: "Couldn't save that file.") }
+    }
+
+    fun onSettingsImportPicked(uri: Uri) {
+        runCatching { com.mist.launcher.data.SettingsExport.import(context, uri) }
+            .onSuccess { imported -> settings { imported }; toast("Settings imported.") }
+            .onFailure { toast(it.message ?: "Couldn't read that file.") }
+    }
+
     /** Forgets the folder and hands Android's access to it back. */
     fun removeRomFolder(folder: String) {
         update { d -> d.copy(romFolders = d.romFolders - folder, roms = d.roms.filter { it.root != folder }) }

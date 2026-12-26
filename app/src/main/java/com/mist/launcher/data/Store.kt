@@ -33,56 +33,7 @@ class Store(context: Context) {
     }
 
     private fun encode(d: AppData) = JSONObject().apply {
-        val s = d.settings
-        put(
-            "settings",
-            JSONObject()
-                .put("homeFilter", s.homeFilter.name)
-                .put("homeShowEmulators", s.homeShowEmulators)
-                .put("homeShowFavorites", s.homeShowFavorites)
-                .put("homeShowAdded", s.homeShowAdded)
-                .put("uiSounds", s.uiSounds)
-                .put("ambient", s.ambient)
-                .put("muteSystemSounds", s.muteSystemSounds)
-                .put("accentColor", s.accentColor.name)
-                .put("switcherRow", s.switcherRow)
-                .put("ledGlow", s.ledGlow)
-                .put("ledCalLeft", s.ledCalLeft)
-                .put("ledCalRight", s.ledCalRight)
-                .put("artFolder", s.artFolder)
-                .put("oled", s.oled)
-                .put("hiddenIcons", JSONArray(s.hiddenIcons.toList()))
-                .put("appMenuOverlay", s.appMenuOverlay)
-                .put("devTools", s.devTools)
-                .put("accentMode", s.accentMode.name)
-                .put("homeDays", s.homeDays)
-                .put("homeLimit", s.homeLimit)
-                .put("sort", s.sort.name)
-                .put("sortReversed", s.sortReversed)
-                .put("libraryAllApps", s.libraryAllApps)
-                .put("showHidden", s.showHidden)
-                .put("swapAB", s.swapAB)
-                .put("coloredTabs", s.coloredTabs)
-                .put("hiddenTabs", JSONArray(s.hiddenTabs.toList()))
-                .put("heroBackgrounds", s.heroBackgrounds)
-                .put("pokemonInPokeDaisy", s.pokemonInPokeDaisy)
-                .put("sgdbKey", s.sgdbKey)
-                .put("rommUrl", s.rommUrl)
-                .put("rommUser", s.rommUser)
-                .put("rommPass", s.rommPass)
-                .put("steamProfile", s.steamProfile)
-                .put("steamKey", s.steamKey)
-                .put("raUsername", s.raUsername)
-                .put("raApiKey", s.raApiKey)
-                .put("gnFolder", s.gnFolder)
-                .put("biosFolder", s.biosFolder)
-                .put("deviceId", s.deviceId)
-                .put("savesFolder", s.savesFolder)
-                .put("saveSyncEnabled", s.saveSyncEnabled)
-                .put("syncOnLaunch", s.syncOnLaunch)
-                .put("syncOnExit", s.syncOnExit)
-                .put("steamRefresh", s.steamRefresh),
-        )
+        put("settings", encodeSettings(d.settings))
         put("platforms", array(d.platforms) {
             JSONObject().put("id", it.id).put("name", it.name).put("short", it.short).put("color", it.color)
                 .put("extensions", JSONArray(it.extensions)).put("folders", JSONArray(it.folders))
@@ -116,58 +67,9 @@ class Store(context: Context) {
     }
 
     private fun decode(o: JSONObject): AppData {
-        val s = o.getJSONObject("settings")
-        val def = Settings()
         val meta = o.getJSONObject("meta")
         return AppData(
-            settings = Settings(
-                homeFilter = enumOr(s.optString("homeFilter"), def.homeFilter),
-                homeShowEmulators = s.optBoolean("homeShowEmulators", def.homeShowEmulators),
-                homeShowFavorites = s.optBoolean("homeShowFavorites", def.homeShowFavorites),
-                homeShowAdded = s.optBoolean("homeShowAdded", def.homeShowAdded),
-                uiSounds = s.optBoolean("uiSounds", def.uiSounds),
-                ambient = s.optBoolean("ambient", def.ambient),
-                muteSystemSounds = s.optBoolean("muteSystemSounds", def.muteSystemSounds),
-                // "glow" is the old key, from before the setting was renamed to "accent".
-                accentColor = enumOr(s.optString("accentColor").ifEmpty { s.optString("glow") }, def.accentColor),
-                switcherRow = s.optBoolean("switcherRow", def.switcherRow),
-                ledGlow = s.optBoolean("ledGlow", def.ledGlow),
-                ledCalLeft = s.optString("ledCalLeft", def.ledCalLeft),
-                ledCalRight = s.optString("ledCalRight", def.ledCalRight),
-                artFolder = s.optString("artFolder", def.artFolder),
-                oled = s.optBoolean("oled", def.oled),
-                hiddenIcons = s.optJSONArray("hiddenIcons")?.let { a -> strings(a).toSet() } ?: emptySet(),
-                appMenuOverlay = s.optBoolean("appMenuOverlay", def.appMenuOverlay),
-                devTools = s.optBoolean("devTools", def.devTools),
-                accentMode = enumOr(s.optString("accentMode"), def.accentMode),
-                homeDays = s.optInt("homeDays", def.homeDays),
-                homeLimit = s.optInt("homeLimit", def.homeLimit),
-                sort = enumOr(s.optString("sort"), def.sort),
-                sortReversed = s.optBoolean("sortReversed"),
-                libraryAllApps = s.optBoolean("libraryAllApps"),
-                showHidden = s.optBoolean("showHidden"),
-                swapAB = s.optBoolean("swapAB"),
-                coloredTabs = s.optBoolean("coloredTabs", def.coloredTabs),
-                hiddenTabs = s.optJSONArray("hiddenTabs")?.let { a -> strings(a).toSet() } ?: emptySet(),
-                heroBackgrounds = s.optBoolean("heroBackgrounds", def.heroBackgrounds),
-                pokemonInPokeDaisy = s.optBoolean("pokemonInPokeDaisy"),
-                sgdbKey = s.optString("sgdbKey"),
-                rommUrl = s.optString("rommUrl"),
-                rommUser = s.optString("rommUser"),
-                rommPass = s.optString("rommPass"),
-                steamProfile = s.optString("steamProfile"),
-                steamKey = s.optString("steamKey"),
-                raUsername = s.optString("raUsername"),
-                raApiKey = s.optString("raApiKey"),
-                gnFolder = s.optString("gnFolder"),
-                biosFolder = s.optString("biosFolder"),
-                deviceId = s.optString("deviceId"),
-                savesFolder = s.optString("savesFolder"),
-                saveSyncEnabled = s.optBoolean("saveSyncEnabled"),
-                syncOnLaunch = s.optBoolean("syncOnLaunch"),
-                syncOnExit = s.optBoolean("syncOnExit"),
-                steamRefresh = s.optString("steamRefresh"),
-            ),
+            settings = decodeSettings(o.getJSONObject("settings")),
             platforms = withBrandStyle(objects(o.getJSONArray("platforms")) {
                 Platform(
                     it.getString("id"), it.getString("name"), it.getString("short"), it.getLong("color"),
@@ -208,9 +110,109 @@ class Store(context: Context) {
     private fun <T> array(list: List<T>, f: (T) -> JSONObject) = JSONArray().also { a -> list.forEach { a.put(f(it)) } }
 
     private fun <T> objects(a: JSONArray, f: (JSONObject) -> T) = (0 until a.length()).map { f(a.getJSONObject(it)) }
-
-    private fun strings(a: JSONArray) = (0 until a.length()).map { a.getString(it) }
-
-    private inline fun <reified E : Enum<E>> enumOr(name: String, fallback: E) =
-        enumValues<E>().firstOrNull { it.name == name } ?: fallback
 }
+
+/** Everything under the `"settings"` key of `mist.json` — also the whole of a settings export/import file. */
+fun encodeSettings(s: Settings): JSONObject = JSONObject()
+    .put("homeFilter", s.homeFilter.name)
+    .put("homeShowEmulators", s.homeShowEmulators)
+    .put("homeShowFavorites", s.homeShowFavorites)
+    .put("homeShowAdded", s.homeShowAdded)
+    .put("uiSounds", s.uiSounds)
+    .put("ambient", s.ambient)
+    .put("muteSystemSounds", s.muteSystemSounds)
+    .put("accentColor", s.accentColor.name)
+    .put("switcherRow", s.switcherRow)
+    .put("ledGlow", s.ledGlow)
+    .put("ledCalLeft", s.ledCalLeft)
+    .put("ledCalRight", s.ledCalRight)
+    .put("artFolder", s.artFolder)
+    .put("oled", s.oled)
+    .put("hiddenIcons", JSONArray(s.hiddenIcons.toList()))
+    .put("appMenuOverlay", s.appMenuOverlay)
+    .put("devTools", s.devTools)
+    .put("accentMode", s.accentMode.name)
+    .put("homeDays", s.homeDays)
+    .put("homeLimit", s.homeLimit)
+    .put("sort", s.sort.name)
+    .put("sortReversed", s.sortReversed)
+    .put("libraryAllApps", s.libraryAllApps)
+    .put("showHidden", s.showHidden)
+    .put("swapAB", s.swapAB)
+    .put("coloredTabs", s.coloredTabs)
+    .put("hiddenTabs", JSONArray(s.hiddenTabs.toList()))
+    .put("heroBackgrounds", s.heroBackgrounds)
+    .put("pokemonInPokeDaisy", s.pokemonInPokeDaisy)
+    .put("sgdbKey", s.sgdbKey)
+    .put("rommUrl", s.rommUrl)
+    .put("rommUser", s.rommUser)
+    .put("rommPass", s.rommPass)
+    .put("steamProfile", s.steamProfile)
+    .put("steamKey", s.steamKey)
+    .put("raUsername", s.raUsername)
+    .put("raApiKey", s.raApiKey)
+    .put("gnFolder", s.gnFolder)
+    .put("biosFolder", s.biosFolder)
+    .put("deviceId", s.deviceId)
+    .put("savesFolder", s.savesFolder)
+    .put("saveSyncEnabled", s.saveSyncEnabled)
+    .put("syncOnLaunch", s.syncOnLaunch)
+    .put("syncOnExit", s.syncOnExit)
+    .put("steamRefresh", s.steamRefresh)
+
+fun decodeSettings(s: JSONObject): Settings {
+    val def = Settings()
+    return Settings(
+        homeFilter = enumOr(s.optString("homeFilter"), def.homeFilter),
+        homeShowEmulators = s.optBoolean("homeShowEmulators", def.homeShowEmulators),
+        homeShowFavorites = s.optBoolean("homeShowFavorites", def.homeShowFavorites),
+        homeShowAdded = s.optBoolean("homeShowAdded", def.homeShowAdded),
+        uiSounds = s.optBoolean("uiSounds", def.uiSounds),
+        ambient = s.optBoolean("ambient", def.ambient),
+        muteSystemSounds = s.optBoolean("muteSystemSounds", def.muteSystemSounds),
+        // "glow" is the old key, from before the setting was renamed to "accent".
+        accentColor = enumOr(s.optString("accentColor").ifEmpty { s.optString("glow") }, def.accentColor),
+        switcherRow = s.optBoolean("switcherRow", def.switcherRow),
+        ledGlow = s.optBoolean("ledGlow", def.ledGlow),
+        ledCalLeft = s.optString("ledCalLeft", def.ledCalLeft),
+        ledCalRight = s.optString("ledCalRight", def.ledCalRight),
+        artFolder = s.optString("artFolder", def.artFolder),
+        oled = s.optBoolean("oled", def.oled),
+        hiddenIcons = s.optJSONArray("hiddenIcons")?.let { a -> strings(a).toSet() } ?: emptySet(),
+        appMenuOverlay = s.optBoolean("appMenuOverlay", def.appMenuOverlay),
+        devTools = s.optBoolean("devTools", def.devTools),
+        accentMode = enumOr(s.optString("accentMode"), def.accentMode),
+        homeDays = s.optInt("homeDays", def.homeDays),
+        homeLimit = s.optInt("homeLimit", def.homeLimit),
+        sort = enumOr(s.optString("sort"), def.sort),
+        sortReversed = s.optBoolean("sortReversed"),
+        libraryAllApps = s.optBoolean("libraryAllApps"),
+        showHidden = s.optBoolean("showHidden"),
+        swapAB = s.optBoolean("swapAB"),
+        coloredTabs = s.optBoolean("coloredTabs", def.coloredTabs),
+        hiddenTabs = s.optJSONArray("hiddenTabs")?.let { a -> strings(a).toSet() } ?: emptySet(),
+        heroBackgrounds = s.optBoolean("heroBackgrounds", def.heroBackgrounds),
+        pokemonInPokeDaisy = s.optBoolean("pokemonInPokeDaisy"),
+        sgdbKey = s.optString("sgdbKey"),
+        rommUrl = s.optString("rommUrl"),
+        rommUser = s.optString("rommUser"),
+        rommPass = s.optString("rommPass"),
+        steamProfile = s.optString("steamProfile"),
+        steamKey = s.optString("steamKey"),
+        raUsername = s.optString("raUsername"),
+        raApiKey = s.optString("raApiKey"),
+        gnFolder = s.optString("gnFolder"),
+        biosFolder = s.optString("biosFolder"),
+        deviceId = s.optString("deviceId"),
+        savesFolder = s.optString("savesFolder"),
+        saveSyncEnabled = s.optBoolean("saveSyncEnabled"),
+        syncOnLaunch = s.optBoolean("syncOnLaunch"),
+        syncOnExit = s.optBoolean("syncOnExit"),
+        steamRefresh = s.optString("steamRefresh"),
+    )
+}
+
+private fun strings(a: JSONArray) = (0 until a.length()).map { a.getString(it) }
+
+private inline fun <reified E : Enum<E>> enumOr(name: String, fallback: E) =
+    enumValues<E>().firstOrNull { it.name == name } ?: fallback

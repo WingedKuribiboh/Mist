@@ -54,6 +54,12 @@ class MainActivity : ComponentActivity() {
     private val ledCalPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.onLedCalPicked(uri)
     }
+    private val settingsExportPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) vm.onSettingsExportPicked(uri)
+    }
+    private val settingsImportPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.onSettingsImportPicked(uri)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,6 +77,11 @@ class MainActivity : ComponentActivity() {
         vm.openPs2MemcardFolderPicker = { runCatching { ps2MemcardFolderPicker.launch(null) }.onFailure { vm.toast("No folder picker available.") } }
         vm.openImagePicker = { runCatching { imagePicker.launch(arrayOf("image/*")) }.onFailure { vm.toast("No file picker available.") } }
         vm.openLedCalPicker = { runCatching { ledCalPicker.launch(arrayOf("application/json")) }.onFailure { vm.toast("No file picker available.") } }
+        vm.openSettingsExportPicker = {
+            runCatching { settingsExportPicker.launch(com.mist.launcher.data.SettingsExport.suggestedFileName()) }
+                .onFailure { vm.toast("No file picker available.") }
+        }
+        vm.openSettingsImportPicker = { runCatching { settingsImportPicker.launch(arrayOf("application/json")) }.onFailure { vm.toast("No file picker available.") } }
         // Asked once, the first time a download starts, so the progress notification can show.
         val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
         vm.requestNotifications = {

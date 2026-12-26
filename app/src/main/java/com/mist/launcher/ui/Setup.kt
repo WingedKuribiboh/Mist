@@ -71,6 +71,10 @@ enum class SetupStep(val label: String, val title: String, val about: String) {
         "Store", "Connect your library",
         "Connect a RomM server to download from, sign in to Steam to see your library, and point Mist at GameNative's export folder to play those games from here.",
     ),
+    ACHIEVEMENTS(
+        "Achievements", "Track your progress",
+        "Add a RetroAchievements username and Web API key, and/or a Steam Web API key, to see achievements as you play.",
+    ),
     LOOK("Look", "Make it yours", "Pick the colors Mist uses for the selected item."),
     DONE("Done", "You're all set", "Press the Home button at any time for the Mist menu."),
 }
@@ -129,7 +133,12 @@ private fun options(vm: MainViewModel, context: Context, step: SetupStep): List<
     val s = vm.data.settings
     val own = Uri.parse("package:${context.packageName}")
     return when (step) {
-        SetupStep.WELCOME, SetupStep.DONE -> emptyList()
+        SetupStep.WELCOME -> listOf(
+            Entry("Import settings from a file", "") {
+                vm.confirm("Replace every current setting with the ones in that file?", "Choose file") { vm.openSettingsImportPicker() }
+            },
+        )
+        SetupStep.DONE -> emptyList()
         SetupStep.ACCESS -> buildList {
             if (!vm.magiskInstalled()) {
                 val status = when (val latest = AndroidApps.latest[vm.magiskEntry.id]) {
@@ -196,6 +205,22 @@ private fun options(vm: MainViewModel, context: Context, step: SetupStep): List<
             Entry("Steam account", if (s.steamRefresh.isEmpty()) "Sign in with a QR code" else "${vm.data.steamLibrary.size} games, sync again") { vm.openSteamLogin() },
             Entry("GameNative export folder", if (s.gnFolder.isEmpty()) "Not set" else RomScanner.folderLabel(s.gnFolder)) { vm.openGnFolderPicker() },
             if (s.gnFolder.isEmpty()) null else Entry("Sync GameNative library", countLabel(vm.data.steamGames.size)) { vm.syncGameNative() },
+        )
+        SetupStep.ACHIEVEMENTS -> listOfNotNull(
+            Entry("RetroAchievements username", s.raUsername.ifEmpty { "Not set" }) {
+                vm.prompt("RetroAchievements username") { v -> vm.settings { copy(raUsername = v.trim()) } }
+            },
+            Entry("RetroAchievements Web API key", if (s.raApiKey.isEmpty()) "Not set" else "Saved") {
+                vm.prompt("Web API key, from your RetroAchievements Settings page") { v -> vm.settings { copy(raApiKey = v.trim()) } }
+            },
+            Entry("Steam Web API key", if (s.steamKey.isEmpty()) "Needed \u2014 get one free" else "Saved") {
+                vm.prompt("Web API key, from steamcommunity.com/dev/apikey") { v -> vm.settings { copy(steamKey = v.trim()) } }
+            },
+            Entry("Sync achievements", vm.achievementsStatus ?: "${vm.achievementGames().size} game(s) found") { vm.syncAchievements() },
+            if (com.mist.launcher.data.RaOfflineProxy.isInstalled(context)) Entry(
+                "RAOfflineProxy",
+                if (!com.mist.launcher.data.RaOfflineProxy.hasPermission(context)) "Permission needed \u2014 tap to grant" else "Offline RetroAchievements awards included",
+            ) { vm.requestRaOfflineProxyPermission() } else null,
         )
         SetupStep.LOOK -> listOf(
             Entry("Accent color", s.accentColor.label) {

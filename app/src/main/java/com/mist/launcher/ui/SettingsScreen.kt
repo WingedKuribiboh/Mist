@@ -131,6 +131,10 @@ private fun systemMenu(vm: MainViewModel): List<Entry> {
         Entry("Default home app", "Choose") { vm.start(Intent(Settings.ACTION_HOME_SETTINGS))?.let(vm::toast) },
         Entry("Android settings", "Open") { vm.start(Intent(Settings.ACTION_SETTINGS))?.let(vm::toast) },
         Entry("Guided setup", "Run again") { vm.startSetup() },
+        Entry("Export settings", "Save to a file") { vm.openSettingsExportPicker() },
+        Entry("Import settings", "Load from a file") {
+            vm.confirm("Replace every current setting with the ones in that file?", "Choose file") { vm.openSettingsImportPicker() }
+        },
         Entry("Developer tools", onOff(s.devTools)) { vm.settings { copy(devTools = !devTools) } },
     )
 }
