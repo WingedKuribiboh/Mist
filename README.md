@@ -4,15 +4,19 @@ A controller-first, big-picture style game launcher for Android, built for the R
 
 ## Install
 
+There's no prebuilt APK to download — build it yourself (see **Build** below), then install the APK it produces:
+
 ```powershell
-adb install -r Mist.apk
+adb install -r app\build\outputs\apk\release\app-release.apk
 ```
 
-Then, on the device:
+On first launch, Mist's own guided setup walks through access, folders, controls and accounts step by step; run it
+again any time from **Settings > System > Guided setup**. To do it by hand instead:
 
-1. **Settings > ROMs folder > Choose ROMs folder**, pick your folder, and allow access. Mist can only read the folders you pick.
-2. Optional: **Settings > Usage access** lists recently used Android apps on Home.
-3. Optional: **Settings > Default home app** makes Mist your launcher.
+1. **Settings > Library > ROMs folder**, pick your folder, and allow access. Mist can only read the folders you pick.
+2. Optional: **Settings > System > Usage access** lists recently used Android apps on Home.
+3. Optional: **Settings > System > Default home app** makes Mist your launcher.
+4. Optional: **Settings > Achievements**, add a RetroAchievements and/or Steam account to see your progress as you play.
 
 ## Controls
 
