@@ -17,6 +17,9 @@ if [ ! -f "$OVERLAY" ] || [ -n "$(find overlay -type f -newer "$OVERLAY")" ]; th
     rm -f "$OVERLAY.idsig"
 fi
 cp -r files out/module
+# Kept out of files/ since that is also the app's asset source dir (app/build.gradle.kts) — these
+# per-accent boot animations are only ever read by bootanim-sync.sh, never by the app itself.
+cp -r bootanim out/module/bootanim
 mkdir -p out/module/system/system_ext/priv-app/Mist
 cp ../Mist.apk out/module/system/system_ext/priv-app/Mist/Mist.apk
 python -c "import shutil; shutil.make_archive('mist-system', 'zip', 'out/module')"

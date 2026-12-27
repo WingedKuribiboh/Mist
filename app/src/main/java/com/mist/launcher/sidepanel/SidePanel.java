@@ -320,7 +320,7 @@ final class SidePanel {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         StatusStrip status = new StatusStrip(context);
         status.setPadding(dp(10), dp(5), dp(10), dp(5));
-        status.setBackground(rounded(0x59000000, Style.PILL));
+        status.setBackground(rounded(Style.PILL_BG_FAINT, Style.PILL));
         header.addView(status);
         body.addView(header);
         scroller = new ScrollView(context);
@@ -336,7 +336,7 @@ final class SidePanel {
         body.addView(scroller, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         legend = text(11, Style.DIM);
-        legend.setBackgroundColor(0x59000000);
+        legend.setBackgroundColor(Style.PILL_BG_FAINT);
         legend.setPadding(dp(Style.MARGIN), dp(6), dp(Style.MARGIN), dp(6));
         body.addView(legend, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

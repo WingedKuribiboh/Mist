@@ -14,27 +14,42 @@ import android.graphics.drawable.GradientDrawable;
  * Keep in step with ui/Theme.kt (Palette), ui/Design.kt (Dimens) and ui/Components.kt (focus).
  */
 public final class Style {
-    public static int BG = 0xFF0E141B;
-    public static int BG_TOP = 0xFF1B2838;
-    public static int PANEL = 0xFF171D25;
-    public static int CARD = 0xFF23303F;
+    public static int BG = 0xFF000000;
+    public static int BG_TOP = 0xFF000000;
+    public static int PANEL = 0xFF000000;
+    public static int CARD = 0xFF101317;
     public static int ACCENT = 0xFF66C0F4;
     public static int ACCENT_DEEP = 0xFF1A9FFF;
-    public static final int TEXT = 0xFFE8EEF3;
-    public static final int TEXT_SOFT = 0xFFC4CDD6;
-    public static final int DIM = 0xFF8F98A0;
+    public static int TEXT = 0xFFE8EEF3;
+    public static int TEXT_SOFT = 0xFFC4CDD6;
+    public static int DIM = 0xFF8F98A0;
     public static final int TRACK = 0xFF4A5868;
+    /** The floating chip/pill behind a status strip or hint text, over the panel's own backdrop:
+     * dark in dark mode, light in light mode — the native-view twin of ui/Theme.kt's Palette.pill. */
+    public static int PILL_BG = 0x99000000;
+    /** The same, fainter: a whole bar tinted rather than one small chip. Palette.pillFaint's twin. */
+    public static int PILL_BG_FAINT = 0x59000000;
+    /** A thin edge on a card or pill that needs one to read against its own backdrop (a notification
+     * banner, the volume HUD): light in dark mode, dark in light mode, so it is never invisible. */
+    public static int STROKE = 0x33FFFFFF;
 
     public static final int MARGIN = 18;
     public static final int RADIUS = 8;
     public static final int PILL = 15;
 
-    /** Pure black backgrounds for OLED screens, following the launcher's theme setting. */
-    public static void oled(boolean on) {
-        BG = on ? 0xFF000000 : 0xFF0E141B;
-        BG_TOP = on ? 0xFF000000 : 0xFF1B2838;
-        PANEL = on ? 0xFF000000 : 0xFF171D25;
-        CARD = on ? 0xFF101317 : 0xFF23303F;
+    /** Dark mode: pure black panels with light text (the launcher's old "OLED" look, now just dark
+     * mode) vs light mode: white panels, a light gray card, dark text. Follows the launcher's theme setting. */
+    public static void oled(boolean dark) {
+        BG = dark ? 0xFF000000 : 0xFFFFFFFF;
+        BG_TOP = dark ? 0xFF000000 : 0xFFFFFFFF;
+        PANEL = dark ? 0xFF000000 : 0xFFFFFFFF;
+        CARD = dark ? 0xFF101317 : 0xFFE4E7EB;
+        TEXT = dark ? 0xFFE8EEF3 : 0xFF14181D;
+        TEXT_SOFT = dark ? 0xFFC4CDD6 : 0xFF3A4450;
+        DIM = dark ? 0xFF8F98A0 : 0xFF5B6570;
+        PILL_BG = dark ? 0x99000000 : 0xD1FFFFFF;
+        PILL_BG_FAINT = dark ? 0x59000000 : 0x8CFFFFFF;
+        STROKE = dark ? 0x33FFFFFF : 0x33000000;
     }
 
     /** The highlight and glow color chosen in the launcher. */

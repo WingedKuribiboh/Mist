@@ -229,7 +229,7 @@ private fun options(vm: MainViewModel, context: Context, step: SetupStep): List<
             Entry("Selected game's color", s.accentMode.label) {
                 choiceMenu(vm, "Selected game's color", AccentMode.entries.map { it.label to it }, { vm.data.settings.accentMode }) { m -> vm.settings { copy(accentMode = m) } }
             },
-            Entry("OLED black menus", onOff(s.oled)) { vm.settings { copy(oled = !oled) } },
+            Entry("Theme", if (s.oled) "Dark" else "Light") { vm.settings { copy(oled = !oled) } },
             Entry("Joystick lights match accent", onOff(s.ledGlow)) { vm.settings { copy(ledGlow = !ledGlow) } },
         )
     }
@@ -255,20 +255,11 @@ fun SetupScreen(vm: MainViewModel, step: SetupStep) {
     val skip = "setup:$step:skip"
     val target = vm.focusedKey?.takeIf { it in keys || it == forward || it == back || it == skip } ?: keys.firstOrNull() ?: forward
 
-    Box(
-        Modifier.fillMaxSize().drawBehind {
-            // A pool of the glow color, so that choosing one shows at once.
-            drawRect(
-                Brush.radialGradient(
-                    listOf(Palette.accentDeep.copy(alpha = 0.28f), Color.Transparent),
-                    center = Offset(size.width * 0.85f, 0f), radius = size.width * 0.7f,
-                ),
-            )
-        },
-    ) {
+    // The corner glow is now baked into MistBackground's own shader, drawn once for the whole app.
+    Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize()) {
             Column(
-                Modifier.width(190.dp).fillMaxHeight().background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 20.dp),
+                Modifier.width(190.dp).fillMaxHeight().background(Palette.pillFaint).padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text("MIST", color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
@@ -342,7 +333,7 @@ fun SetupScreen(vm: MainViewModel, step: SetupStep) {
         }
         Text(
             "A Select    B Back", Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 12.dp)
-                .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+                .background(Palette.pill, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
             color = Palette.text, fontSize = 11.sp,
         )
     }

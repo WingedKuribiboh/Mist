@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Logo particle morph</title>
+<meta name="claude:search" content="Interactive WebGL prototype that dissolves one transparent PNG logo into a swirling cloud of dust or steam, then reforms and recolors it into a second logo. Every run follows a new random, organic pattern. Drop in two logos, play, loop or scrub the transition, and tune duration, swirl, turbulence, spread, rise and softness. Dark stage tinted by the logos. Also known as a particle dissolve, logo morph or smoke transition.">
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Pirata+One&family=Red+Hat+Text:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#1b161d;--panel:#272029;--line:#4a3f4d;--ink:#f6f1f4;--soft:#c3b7c2;--hot:#ff9b85}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+button,select{font:inherit;color:inherit;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:0 16px;cursor:pointer}
+button:hover{border-color:var(--soft)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+input[type=range]{width:100%;height:28px;accent-color:var(--hot);margin:0;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#stage{position:relative;height:clamp(300px,58vh,680px);overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#stage.over::after{content:"Drop on the left half for the first logo, right half for the second";position:absolute;inset:12px;border:2px dashed var(--ink);border-radius:14px;display:grid;place-items:center;text-align:center;padding:20px;background:#0008}
+#msg{position:absolute;left:16px;right:16px;bottom:12px;text-align:center;margin:0}
+</style>
+<div id="stage"><canvas id="gl" aria-label="Animated transition between two logos"></canvas><p id="msg" role="status"></p></div>
+
+<style>
+main{max-width:1160px;margin:auto;padding:16px 16px 40px}
+#bar{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;align-items:center}
+#play{background:var(--hot);color:#2a100a;border-color:var(--hot);font-weight:600;min-width:112px}
+#files{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:center;margin:16px 0 6px}
+.slot{display:flex;align-items:center;gap:14px;background:var(--panel);border:1px dashed var(--line);border-radius:12px;padding:10px 14px;cursor:pointer;min-height:76px}
+.slot:hover,.slot:focus-within{border-color:var(--ink)}
+.slot img{width:96px;height:54px;object-fit:contain;flex:none}
+.slot b{font-weight:600;display:block}
+.slot span span{color:var(--soft);font-size:14px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.slot input{position:absolute;opacity:0;width:1px;height:1px}
+.note{color:var(--soft);font-size:14px;margin:0 0 20px}
+@media(max-width:560px){.slot{flex-direction:column;align-items:flex-start;gap:6px}.slot img{width:100%}#files{gap:8px}#files button{padding:0 10px}}
+</style>
+<main>
+<div id="bar"><button id="play">Play</button><input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Scrub transition"><button id="loop" aria-pressed="true">Loop</button></div>
+<div id="files">
+<label class="slot"><img id="thA" alt=""><span><b>First logo</b><span id="nmA">Sample</span></span><input id="fA" type="file" accept="image/*"></label>
+<button id="swap">Swap</button>
+<label class="slot"><img id="thB" alt=""><span><b>Second logo</b><span id="nmB">Sample</span></span><input id="fB" type="file" accept="image/*"></label>
+</div>
+<p class="note">Click a slot or drop PNGs onto the stage. Two at once fills both. The logos shown at first are invented samples.</p>
+
+<style>
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px;align-items:center}
+#knobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px 32px;margin-bottom:22px}
+#knobs label{display:grid;grid-template-columns:1fr auto}
+#knobs input{grid-column:1/-1}
+#knobs output{color:var(--soft);font-variant-numeric:tabular-nums}
+</style>
+<div class="row"><button id="fresh">New pattern</button><button id="vary" aria-pressed="true">Random every time</button></div>
+<div class="row" id="presets"></div>
+<div id="knobs"></div>
+<div class="row"><label for="back">Backdrop</label><select id="back"><option value="tint">Tinted by logos</option><option value="#000">Black</option><option value="#8b8790">Mid grey</option><option value="#fff">White</option></select>
+<button id="cpS">Copy settings</button><button id="cpG">Copy shader</button></div>
+</main>
+
+<script id="common" type="x">
+precision highp float; precision highp int;
+uniform vec2 sd,dir; // this run's random offset and dissolve direction
+float h21(ivec2 p){uint n=uint(p.x+4096)*1597334677u^uint(p.y+4096)*3812015801u;n=(n^(n>>15))*2246822519u;n^=n>>13;return float(n&0xffffffu)/16777215.;}
+float vn(vec2 p){ivec2 i=ivec2(floor(p));vec2 f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(h21(i),h21(i+ivec2(1,0)),f.x),mix(h21(i+ivec2(0,1)),h21(i+ivec2(1,1)),f.x),f.y);}
+// 0..1: when this part of a logo dissolves or forms. Shared by logo quads and particles,
+// so particles lift off exactly where the logo erodes.
+float order(vec2 p,vec2 hs,float seed){vec2 w=p*hs+sd;
+ float n=.6*vn(w*5.+seed)+.28*vn(w*13.+seed)+.12*vn(w*41.+seed);
+ return clamp(.62*n+.38*(dot(p,dir)*.5+.5),0.,1.);}
+float tOut(vec2 p,vec2 hs){return .01+.34*order(p,hs,3.);}
+float tIn(vec2 p,vec2 hs){return .58+.36*order(p,hs,71.);}
+</script>
+<script id="vs" type="x">
+layout(location=0) in vec2 aPos; layout(location=1) in vec2 bPos;
+layout(location=2) in vec4 aCol; layout(location=3) in vec4 bCol; layout(location=4) in vec4 rnd;
+uniform float t,secs,swirl,turb,spread,rise,soft,H,asp; uniform vec2 hsA,hsB; uniform vec2 gap;
+uniform vec4 vx[5]; // random eddies: centre xy, radius, signed turns
+out vec4 vCol; out float vEnv;
+// Divergence-free flow from a few summed waves: cheap, and safe on mobile GPUs
+vec2 flow(vec2 p,float s){vec2 v=vec2(0);
+ v+=cos(dot(p,vec2(1.,.35))+s)*vec2(.35,-1.);
+ v+=cos(dot(p,vec2(-.55,1.15))-s*1.3+2.1)*vec2(1.15,.55);
+ v+=cos(dot(p,vec2(.9,-1.05))+s*.8+4.4)*vec2(-1.05,-.9);
+ v+=cos(dot(p,vec2(1.6,.7))-s*.6+1.2)*vec2(.7,-1.6)*.5;
+ return v*.4;}
+void main(){
+ float t0=tOut(aPos,hsA),t1=tIn(bPos,hsB);
+ float u=clamp((t-t0)/(t1-t0),0.,1.);
+ // clumps travel at their own pace
+ float k=pow(u,mix(.6,1.75,.75*vn(aPos*hsA*2.6+sd+7.)+.25*rnd.y));
+ float e=k*k*k*(k*(k*6.-15.)+10.);
+ float env=pow(4.*k*(1.-k),1.4);
+ vec2 p=mix(aPos*hsA,bPos*hsB,e);
+ float w=secs*t;
+ vec2 R=max(hsA,hsB);
+ // uneven billowing: some lumps swell, some hold together, all wander
+ vec2 wander=vec2(vn(p*1.7+sd+19.),vn(p*1.7+sd+47.))-.5;
+ p+=env*spread*(p*mix(-.15,.75,vn(p*2.2+sd))+wander*vec2(.8,1.)+(rnd.zy-.5)*.12);
+ // drifting eddies of random size, place and direction; they keep turning one way as they fade
+ for(int i=0;i<5;i++){vec4 v=vx[i];float fi=float(i);
+  vec2 ce=v.xy*R+.16*vec2(sin(w*1.1+fi*2.4+sd.x),cos(w*.9+fi*1.7+sd.y)),d=p-ce;
+  float a=6.2831853*swirl*v.w*k*exp(-dot(d,d)/(v.z*v.z)),cs=cos(a),sn=sin(a);
+  p=mix(p,ce+mat2(cs,sn,-sn,cs)*d,min(1.,env*1.3));}
+ // folded turbulence, each octave turned to a random angle, makes the wisps
+ float amp=.2*turb*env,f=1.9;
+ for(int i=0;i<5;i++){float a=sd.x+float(i)*2.4,cs=cos(a),sn=sin(a);mat2 M=mat2(cs,sn,-sn,cs);
+  p+=amp*(flow(M*p*f+sd+float(i)*7.3,w*.8+rnd.w*.35)*M);f*=1.85;amp*=.58;}
+ p.y+=env*rise*(.08+.45*rnd.x*rnd.x);
+ // ease into the frame edges instead of clipping
+ vec2 lim=vec2(asp,1.)*.93,q=abs(p)/lim; p=mix(p,sign(p)*lim*mix(q,.6+.4*tanh((q-.6)/.4),step(.6,q)),min(1.,env*2.));
+ gl_Position=vec4(p.x/asp,p.y,0,1);
+ // few particles swell into soft puffs, most stay fine dust
+ float puff=smoothstep(.76,1.,rnd.x)*min(soft,1.);
+ float g=1.+env*(puff*(10.+20.*soft)+soft*1.2);
+ float px=mix(gap.x,gap.y,e)*H*.5;
+ gl_PointSize=max(1.,px*1.7*g);
+ float m=smoothstep(.28,.72,k+(rnd.y-.5)*.22);
+ vec3 col=sqrt(mix(aCol.rgb*aCol.rgb,bCol.rgb*bCol.rgb,m));
+ col*=1.+env*.35*(rnd.w-.4);
+ float al=mix(aCol.a,bCol.a,e)*mix(1.,mix(mix(.85,.34,min(soft,1.)),.12,smoothstep(0.,.3,puff)),min(1.,env*1.6));
+ al*=step(t0,t)*(1.-smoothstep(t1,t1+.04,t));
+ vCol=vec4(col,al); vEnv=env;
+}
+</script>
+<script id="fs" type="x">
+in vec4 vCol; in float vEnv; uniform float glow; out vec4 o;
+void main(){float d=length(gl_PointCoord*2.-1.);
+ float a=mix(1.-smoothstep(.75,1.,d),exp(-d*d*3.2)*(1.-smoothstep(.7,1.,d)),min(1.,vEnv*2.))*vCol.a;
+ if(a<.003)discard; o=vec4(vCol.rgb*a,a*(1.-glow*vEnv));}
+</script>
+<script id="qv" type="x">
+uniform vec2 hs; uniform float asp; out vec2 q;
+void main(){q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;gl_Position=vec4(q.x*hs.x/asp,q.y*hs.y,0,1);}
+</script>
+<script id="qf" type="x">
+in vec2 q; uniform sampler2D tex; uniform vec2 hs; uniform float t,leaving; out vec4 o;
+void main(){float t0=tOut(q,hs),t1=tIn(q,hs);
+ float a=leaving>.5?1.-smoothstep(t0,t0+.03,t):smoothstep(t1-.035,t1,t);
+ if(t<=0.)a=leaving; if(t>=1.)a=1.-leaving;
+ o=texture(tex,vec2(q.x,-q.y)*.5+.5)*a;}
+</script>
+
+<script>
+{
+const $=i=>document.getElementById(i), cv=$('gl'), stage=$('stage');
+const gl=cv.getContext('webgl2',{alpha:true,premultipliedAlpha:true,antialias:false});
+const say=s=>$('msg').textContent=s;
+const KN=[['secs','Duration',1,8,.1,'s'],['swirl','Swirl',0,3,.1,''],['turb','Turbulence',0,2,.05,''],['spread','Spread',0,1.5,.05,''],['rise','Rise',-.5,1.5,.05,''],['soft','Steam softness',0,1.5,.05,''],['glow','Glow',0,1,.05,''],['count','Particles',10,200,10,'k']];
+const PS={Steam:{secs:3.6,swirl:1,turb:1,spread:.55,rise:.35,soft:1,glow:.3,count:90},
+Dust:{secs:3.2,swirl:1,turb:1.25,spread:.7,rise:0,soft:.15,glow:.1,count:140},
+Vortex:{secs:4.2,swirl:2,turb:.6,spread:.4,rise:0,soft:.5,glow:.45,count:110},
+'Quick swap':{secs:1.4,swirl:1,turb:.6,spread:.25,rise:.15,soft:.7,glow:.3,count:60}};
+let S={...PS.Steam};
+try{const o=JSON.parse(localStorage.getItem('morph'));for(const k in S)if(Number.isFinite(o?.[k]))S[k]=o[k]}catch{}
+
+// every run rolls a pattern from one number, so a good one can be kept or copied
+let seed=0,vary=true,F;
+function roll(n=Math.floor(Math.random()*1e6)){seed=n;let a=n*7919+1;
+  const R=()=>{a=a+0x6D2B79F5|0;let x=Math.imul(a^a>>>15,1|a);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296};
+  const g=R()*6.283,l=.35+R()*.6;F={sd:[R()*40,R()*40],dir:[Math.cos(g)*l,Math.sin(g)*l],vx:[]};
+  for(let i=0;i<5;i++)F.vx.push(R()*1.9-.95,R()*2-1,.2+R()*.42,(R()<.5?-1:1)*(.45+R()*.9))}
+roll();
+const load=async f=>{const b=await createImageBitmap(f);return prep(b,b.width,b.height)};
+// trim transparent padding, cap size, collect visible pixels
+function prep(src,w,h){
+  const k=Math.min(1,1024/Math.max(w,h));w=Math.max(1,Math.round(w*k));h=Math.max(1,Math.round(h*k));
+  let c=new OffscreenCanvas(w,h),x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(src,0,0,w,h);
+  let d=x.getImageData(0,0,w,h).data,x0=w,y0=h,x1=-1,y1=-1;
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++)if(d[(j*w+i)*4+3]>8){if(i<x0)x0=i;if(i>x1)x1=i;if(j<y0)y0=j;if(j>y1)y1=j}
+  if(x1<0)throw Error('That image is fully transparent.');
+  const W=x1-x0+1,H=y1-y0+1,id=x.getImageData(x0,y0,W,H);d=id.data;
+  c=document.createElement('canvas');c.width=W;c.height=H;c.getContext('2d').putImageData(id,0,0);
+  const px=[];let r=0,g=0,b=0,n=0;
+  for(let i=0;i<W*H;i++)if(d[i*4+3]>50){px.push(i);const m=Math.max(d[i*4],d[i*4+1],d[i*4+2])-Math.min(d[i*4],d[i*4+1],d[i*4+2])+8;r+=d[i*4]*m;g+=d[i*4+1]*m;b+=d[i*4+2]*m;n+=m}
+  if(!px.length)throw Error('That image is almost fully transparent.');
+  return{c,W,H,d,px,cover:px.length/(W*H),avg:[r/n,g/n,b/n]};
+}
+
+if(!gl)say('This browser has no WebGL 2, so the animation cannot run here.');
+else{
+const src=i=>$(i).textContent.trim(), V='#version 300 es\n';
+function prog(v,f){const p=gl.createProgram();for(const[ty,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const o=gl.createShader(ty);gl.shaderSource(o,V+src('common')+'\n'+src(s));gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(o));gl.attachShader(p,o)}
+  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+  const u={};return{p,u:n=>u[n]??=gl.getUniformLocation(p,n)}}
+const P=prog('vs','fs'),Q=prog('qv','qf'),none=gl.createVertexArray();
+gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+
+let L=[null,null],names=['Sample','Sample'],tex=[gl.createTexture(),gl.createTexture()],vao=[],bufs=[],N=0;
+let t=0,cur=0,playing=false,loop=true,hold=0,last=0,dirty=true; // cur: index of the logo we are leaving
+
+function sample(I,n){ // evenly spread picks, sorted into columns so neighbours travel together
+  const M=I.px.length,a=new Array(n);
+  for(let i=0;i<n;i++){const q=I.px[Math.min(M-1,Math.floor((i+Math.random())*M/n))];a[i]={q,x:(q%I.W+Math.random())/I.W*2-1,y:1-(Math.floor(q/I.W)+Math.random())/I.H*2}}
+  for(const o of a)o.s=o.x+(Math.random()-.5)*.12;
+  a.sort((l,r)=>l.s-r.s);const st=Math.ceil(Math.sqrt(n));let out=[];
+  for(let i=0;i<n;i+=st)out.push(...a.slice(i,i+st).sort((l,r)=>l.y-r.y));
+  return out}
+function build(){
+  if(!L[0]||!L[1])return;
+  N=S.count*1000;const s=L.map(I=>sample(I,N)),ord=new Uint32Array(N);
+  for(let i=0;i<N;i++){const j=Math.floor(Math.random()*(i+1));ord[i]=ord[j];ord[j]=i}
+  const pos=[0,1].map(()=>new Float32Array(N*2)),col=[0,1].map(()=>new Uint8Array(N*4)),rn=new Float32Array(N*4);
+  for(let i=0;i<N;i++){for(const k of[0,1]){const o=s[k][ord[i]],d=L[k].d;pos[k][i*2]=o.x;pos[k][i*2+1]=o.y;col[k].set(d.subarray(o.q*4,o.q*4+4),i*4)}
+    rn[i*4]=1-i/N;rn[i*4+1]=Math.random();rn[i*4+2]=Math.random();rn[i*4+3]=Math.random()} // big puffs draw first
+  bufs.forEach(b=>gl.deleteBuffer(b));vao.forEach(v=>gl.deleteVertexArray(v));
+  bufs=[...pos,...col,rn].map(a=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,a,gl.STATIC_DRAW);return b});
+  vao=[0,1].map(k=>{const v=gl.createVertexArray();gl.bindVertexArray(v);
+    [[bufs[k],2],[bufs[1-k],2],[bufs[2+k],4,1],[bufs[3-k],4,1],[bufs[4],4]].forEach(([b,n,c],i)=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,c?gl.UNSIGNED_BYTE:gl.FLOAT,!!c,0,0)});return v});
+  L.forEach((I,k)=>{gl.bindTexture(gl.TEXTURE_2D,tex[k]);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,I.c);
+    gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    for(const w of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,w,gl.CLAMP_TO_EDGE)});
+  dirty=true}
+function shown(){L.forEach((I,k)=>{const s='AB'[k];$('th'+s).src=I.c.toDataURL();$('nm'+s).textContent=names[k]})}
+
+function draw(){
+  const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(stage.clientWidth*dpr),h=Math.round(stage.clientHeight*dpr);
+  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+  gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);if(!vao.length)return;
+  const asp=w/h,fit=I=>{const a=I.W/I.H,k=Math.min(asp*.66/a,.56);return[k*a,k]};
+  const a=cur,b=1-cur,A=fit(L[a]),B=fit(L[b]),gap=(I,f)=>Math.sqrt(4*f[0]*f[1]*I.cover/N);
+  gl.useProgram(Q.p);gl.bindVertexArray(none);gl.uniform1f(Q.u('asp'),asp);gl.uniform1f(Q.u('t'),t);gl.uniform2f(Q.u('sd'),...F.sd);gl.uniform2f(Q.u('dir'),...F.dir);
+  for(const[k,f,l]of[[a,A,1],[b,B,0]]){if((l&&t>.4)||(!l&&t<.5))continue;gl.bindTexture(gl.TEXTURE_2D,tex[k]);gl.uniform2f(Q.u('hs'),...f);gl.uniform1f(Q.u('leaving'),l);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+  if(t>0&&t<1){gl.useProgram(P.p);for(const k of['secs','swirl','turb','spread','rise','soft','glow'])gl.uniform1f(P.u(k),S[k]);
+    gl.uniform1f(P.u('t'),t);gl.uniform2f(P.u('sd'),...F.sd);gl.uniform2f(P.u('dir'),...F.dir);gl.uniform4fv(P.u('vx'),F.vx);gl.uniform1f(P.u('H'),h);gl.uniform1f(P.u('asp'),asp);gl.uniform2f(P.u('hsA'),...A);gl.uniform2f(P.u('hsB'),...B);gl.uniform2f(P.u('gap'),gap(L[a],A),gap(L[b],B));
+    gl.bindVertexArray(vao[cur]);gl.drawArrays(gl.POINTS,0,N)}
+  const bk=$('back').value;
+  if(bk==='tint'){const m=Math.min(1,Math.max(0,(t-.25)/.5)),c=L[a].avg.map((v,i)=>v+(L[b].avg[i]-v)*m),z=f=>`rgb(${c.map(v=>Math.round(v*f+9))})`;stage.style.background=`radial-gradient(ellipse at 50% 45%,${z(.27)},${z(.07)} 78%)`}
+  else stage.style.background=bk;
+}
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(playing){dirty=true;
+    if(hold>0)hold-=dt;
+    else{t+=dt/S.secs;
+      if(t>=1){cur=1-cur;t=0;if(vary)roll();if(loop)hold=1.1;else{playing=false;label()}}}
+    $('scrub').value=t}
+  if(dirty){dirty=false;draw()}
+  requestAnimationFrame(frame)}
+const label=()=>$('play').textContent=playing?'Pause':'Play';
+$('play').onclick=()=>{playing=!playing;hold=0;label()};
+$('loop').onclick=e=>{loop=!loop;e.currentTarget.setAttribute('aria-pressed',loop)};
+$('scrub').oninput=e=>{playing=false;label();t=+e.target.value;dirty=true};
+$('vary').onclick=e=>{vary=!vary;e.currentTarget.setAttribute('aria-pressed',vary)};
+$('fresh').onclick=()=>{roll();t=0;hold=.15;playing=true;label();dirty=true};
+$('swap').onclick=()=>{L.reverse();names.reverse();cur=0;t=0;$('scrub').value=0;shown();build()};
+$('back').onchange=()=>dirty=true;
+new ResizeObserver(()=>dirty=true).observe(stage);
+
+async function put(k,f){try{say('Reading '+f.name);L[k]=await load(f);names[k]=f.name;shown();build();cur=0;t=0;hold=.6;$('scrub').value=0;playing=true;label();say('')}
+  catch(e){say(/transparent/.test(e.message)?e.message:'Could not read '+f.name+' as an image. PNG, WebP and JPEG work.')}}
+$('fA').onchange=e=>{if(e.target.files[0])put(0,e.target.files[0]);e.target.value=''};
+$('fB').onchange=e=>{if(e.target.files[0])put(1,e.target.files[0]);e.target.value=''};
+addEventListener('dragover',e=>{e.preventDefault();stage.classList.add('over')});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)stage.classList.remove('over')});
+addEventListener('drop',async e=>{e.preventDefault();stage.classList.remove('over');const f=[...e.dataTransfer.files];
+  if(!f.length)return say('Save the PNG first, then drop the file. Images dragged from another site cannot be read here.');
+  if(f[1]){await put(0,f[0]);await put(1,f[1])}else{const slot=e.target.closest?.('.slot');await put(slot?+!!slot.querySelector('#fB'):+(e.clientX>innerWidth/2),f[0])}});
+
+$('presets').innerHTML=Object.keys(PS).map(n=>`<button data-p="${n}">${n}</button>`).join('');
+$('knobs').innerHTML=KN.map(([k,n,a,b,s])=>`<label>${n}<output id="o_${k}"></output><input id="k_${k}" type="range" min="${a}" max="${b}" step="${s}"></label>`).join('');
+let timer;
+function sync(){for(const[k,,,,,u]of KN){$('k_'+k).value=S[k];$('o_'+k).textContent=+S[k].toFixed(2)+u}
+  for(const b of $('presets').children)b.setAttribute('aria-pressed',Object.entries(PS[b.dataset.p]).every(([k,v])=>S[k]===v));
+  try{localStorage.setItem('morph',JSON.stringify(S))}catch{} dirty=true}
+$('knobs').oninput=e=>{const k=e.target.id.slice(2);S[k]=+e.target.value;sync();if(k==='count'){clearTimeout(timer);timer=setTimeout(build,200)}};
+$('presets').onclick=e=>{const p=PS[e.target.dataset.p];if(!p)return;const n=S.count;S={...p};sync();if(n!==S.count)build();t=0;hold=.25;playing=true;label()};
+const copy=async(b,s)=>{const o=b.textContent;try{await navigator.clipboard.writeText(s);b.textContent='Copied'}catch{b.textContent='Copy was blocked'}setTimeout(()=>b.textContent=o,1400)};
+$('cpS').onclick=e=>copy(e.currentTarget,JSON.stringify({...S,seed,pattern:F},null,2));
+$('cpG').onclick=e=>copy(e.currentTarget,[['PARTICLE VERTEX','vs'],['PARTICLE FRAGMENT','fs'],['LOGO VERTEX','qv'],['LOGO FRAGMENT','qf']].map(([n,i])=>`// ===== ${n} =====\n${V}${src('common')}\n${src(i)}`).join('\n\n'));
+
+function demo(k){
+  const c=document.createElement('canvas');c.width=1000;c.height=460;const x=c.getContext('2d');x.textAlign='center';x.lineJoin='round';
+  const txt=(s,y,font,fill,out,lw)=>{x.font=font;x.lineWidth=lw;x.strokeStyle=out;x.strokeText(s,500,y);x.fillStyle=fill;x.fillText(s,500,y)};
+  const gr=(a,b,...cs)=>{const g=x.createLinearGradient(0,a,0,b);cs.forEach((v,i)=>g.addColorStop(i/(cs.length-1),v));return g};
+  if(!k){
+    x.fillStyle=gr(10,430,'#ffd873','#f2542d','#7a1330');x.beginPath();x.moveTo(500,5);x.bezierCurveTo(560,110,700,130,670,290);x.bezierCurveTo(650,400,570,440,500,445);x.bezierCurveTo(420,440,340,390,332,290);x.bezierCurveTo(326,210,390,190,400,120);x.bezierCurveTo(440,150,440,180,452,200);x.bezierCurveTo(490,140,500,80,500,5);x.fill();
+    txt('Cinder Hollow',300,'170px "Pirata One",Georgia,serif',gr(170,320,'#fff6d8','#ffc04d','#ff7a2e'),'#3a0a16',26);
+  }else{
+    x.fillStyle=gr(10,330,'#f4f0ff','#a99bff');x.beginPath();x.arc(500,170,160,0,7);x.fill();x.fillStyle='#8a78ee66';for(const[a,b,r]of[[430,90,24],[560,60,16],[590,120,28]]){x.beginPath();x.arc(a,b,r,0,7);x.fill()}
+    txt('Moonwake',300,'190px "Lilita One",Arial Black,sans-serif',gr(160,310,'#ffffff','#7ff0ea','#1fa7d6'),'#1c2468',30);
+    ['#2ad0d8','#2f7fe0','#5146c8'].forEach((s,i)=>{x.strokeStyle=s;x.lineWidth=20;x.lineCap='round';x.beginPath();for(let a=150+i*70;a<=850-i*70;a+=5)x.lineTo(a,365+i*34+Math.sin(a/32+i)*9);x.stroke()});
+  }
+  return prep(c,1000,460)}
+(async()=>{sync();
+  await Promise.race([Promise.all([document.fonts.load('170px "Pirata One"','Cinder'),document.fonts.load('190px "Lilita One"','Moon')]).catch(()=>{}),new Promise(r=>setTimeout(r,2500))]);
+  L=[L[0]||demo(0),L[1]||demo(1)];shown();build();
+  playing=!matchMedia('(prefers-reduced-motion:reduce)').matches;hold=.8;label();requestAnimationFrame(n=>{last=n;frame(n)})})();
+}
+}
+</script>
+</body>
+</html>

@@ -67,7 +67,7 @@ final class VolumeOverlay {
             meter = new Meter(context);
             GradientDrawable card = (GradientDrawable) Style.backdrop();
             card.setCornerRadius(Style.PILL * d);
-            card.setStroke(Math.round(d), 0x33FFFFFF);
+            card.setStroke(Math.round(d), Style.STROKE);
             meter.setBackground(card);
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     Math.round(300 * d), Math.round(48 * d), WINDOW_TYPE,

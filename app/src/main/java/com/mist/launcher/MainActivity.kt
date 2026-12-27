@@ -171,6 +171,24 @@ class MainActivity : ComponentActivity() {
         vm.checkAutoUploadOnResume()
         vm.checkAchievementsSyncOnResume()
         com.mist.launcher.sidepanel.Ambient.setVisible(true)
+        setBlackWallpaperIfDefaultLauncher()
+    }
+
+    /** Once Mist is the default launcher, a plain black wallpaper is what should ever show through —
+     * any photo or color underneath was only ever meant for whatever launcher came before this one. */
+    private fun setBlackWallpaperIfDefaultLauncher() {
+        val prefs = getSharedPreferences("mist_wallpaper", MODE_PRIVATE)
+        if (prefs.getBoolean("setBlack", false)) return
+        val home = packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+        )
+        if (home?.activityInfo?.packageName != packageName) return
+        runCatching {
+            val black = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
+                .apply { eraseColor(android.graphics.Color.BLACK) }
+            android.app.WallpaperManager.getInstance(this).setBitmap(black)
+        }.onSuccess { prefs.edit().putBoolean("setBlack", true).apply() }
     }
 
     override fun onStop() {

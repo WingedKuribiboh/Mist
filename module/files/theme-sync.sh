@@ -1,5 +1,6 @@
 #!/system/bin/sh
-# Copy Mist's accent and OLED setting into Android's system colours.
+# Copy Mist's accent and theme (Light/Dark) setting into Android's system colours, and its Light/Dark
+# choice into Android's own day/night mode, so the rest of the system (and other apps) follow it too.
 #   sync.sh                 sync now
 #   sync.sh EVENT DIR FILE  called by inotifyd
 # DRY_RUN=1 prints what it would apply and changes nothing.
@@ -31,12 +32,15 @@ while true; do
     accent=$(read_int accent); accent=${accent:--10043148}   # default #66C0F4
     grep -q '<boolean name="oled" value="true"' "$PREFS" && oled=oled || oled=normal
     light=$(hex "$accent")
+    night=yes; [ "$oled" = normal ] && night=no
     old=$(cat "$STATE" 2>/dev/null)
     [ "$old" = "$light $oled" ] && break
     pkg=com.mist.theme.c${light}_$oled
-    if [ -n "$DRY_RUN" ]; then echo "enable $pkg"; break; fi
+    if [ -n "$DRY_RUN" ]; then echo "enable $pkg; uimode night $night"; break; fi
     # One switch: Android turns this overlay on and the other Mist ones off together, so the
     # screen refreshes once. An accent that is not one of Mist's presets has no overlay and is left as it was.
     cmd overlay enable-exclusive --user 0 --category "$pkg" </dev/null >/dev/null 2>&1 || break
+    # Dark mode is Android's own night mode; Light mode turns it off, so other apps follow Mist's choice too.
+    cmd uimode night "$night" </dev/null >/dev/null 2>&1
     echo "$light $oled" > "$STATE"
 done

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -103,7 +104,14 @@ fun AppRoot(vm: MainViewModel) = MistTheme {
     }
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MistScrollSpec) {
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Palette.bgTop, Palette.bg)))) {
+    Box(Modifier.fillMaxSize()) {
+        // The general backdrop: screens with their own art (a hero image, a store page's tint) paint
+        // over this; everywhere else — Settings, Guided Setup, Achievements, Discord — it shows through.
+        // The corner glow (same pool Guided Setup always had, now everywhere) is baked into its own
+        // shader pass rather than drawn here in Compose: this is a full-screen SurfaceView, whose
+        // surface sits behind the window's normal content and silently erases anything drawn behind
+        // it in Compose — including a drawBehind on this very Box — no matter the declared z-order.
+        MistBackground(Modifier.fillMaxSize())
         val setup = vm.setupStep
         if (setup != null) {
             if (vm.steamWeb) SteamWeb(vm) else SetupScreen(vm, setup)
@@ -174,11 +182,20 @@ fun AppRoot(vm: MainViewModel) = MistTheme {
 @Composable
 private fun HeroBackground(vm: MainViewModel) {
     if (!vm.data.settings.heroBackgrounds || (vm.section != Section.HOME && vm.section != Section.LIBRARY)) return
-    val hero = vm.highlightId?.let { vm.item(it) }?.meta?.hero
+    val item = vm.highlightId?.let { vm.item(it) }
+    val hero = item?.meta?.hero
+    val artAccent = item?.let { rememberArtAccent(it, vm.data.settings.accentMode) }
     Crossfade(hero, label = "hero") { uri ->
         val bitmap = rememberImage(uri, 600)
         if (bitmap != null) {
             // The whole screen is painted, so the art fades out with no seam against the backdrop.
+            // Hero art replaces the root Box's own background outright, so it carries the same corner
+            // glow itself — in the game's own highlight colour, like the mist already does over it. The
+            // glow is drawn last, over the hero art rather than behind it: drawn behind, it was hidden
+            // wherever the art's own opaque content covers it (nearly the whole screen), surviving only
+            // below the art's own box — where, on a screen with nothing else to cover that seam (Library,
+            // unlike Home's shelf row), the art's fade-to-background met a background that, just past the
+            // seam, abruptly picked up a glow tint the fade never accounted for.
             Box(Modifier.fillMaxSize().background(Palette.bg)) {
                 Box(Modifier.fillMaxWidth().fillMaxHeight(0.72f)) {
                     Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -192,6 +209,20 @@ private fun HeroBackground(vm: MainViewModel) {
                         ),
                     )
                 }
+                // Over a game's own hero art, the mist glows in that game's highlight colour, not the
+                // theme's — the full screen now, not just the art's own box, so it does not hard-clip at
+                // that box's own bottom edge the same way the corner glow above once did.
+                if (vm.data.settings.mistOverHero) MistBackground(Modifier.fillMaxSize(), overlay = true, accent = artAccent ?: Palette.accent)
+                Box(
+                    Modifier.fillMaxSize().drawBehind {
+                        drawRect(
+                            Brush.radialGradient(
+                                listOf((artAccent ?: Palette.accentDeep).copy(alpha = 0.28f), Color.Transparent),
+                                center = androidx.compose.ui.geometry.Offset(size.width * 0.85f, 0f), radius = size.width * 0.7f,
+                            ),
+                        )
+                    },
+                )
             }
         }
     }
@@ -265,7 +296,7 @@ private fun TopBar(vm: MainViewModel) {
         if (vm.section != Section.HOME && vm.section != Section.STORE) {
             // In a pill of its own where the page scrolls behind it.
             val pill = if (vm.section == Section.LIBRARY || vm.section == Section.SETTINGS) {
-                Modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 3.dp)
+                Modifier.background(Palette.pill, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 3.dp)
             } else {
                 Modifier
             }
@@ -290,7 +321,7 @@ private fun DownloadsPill(vm: MainViewModel) {
     Focusable(
         onClick = { downloadsMenu(vm) },
         modifier = Modifier.padding(end = 8.dp),
-        color = Color.Black.copy(alpha = 0.6f),
+        color = Palette.pill,
         focusedColor = Palette.accentDeep,
         radius = 12.dp,
         grow = 1.05f,
@@ -305,7 +336,7 @@ private fun DownloadsPill(vm: MainViewModel) {
                     }
                     if (pending > 1) append("  +${pending - 1}")
                 },
-                Modifier.padding(start = 6.dp), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                Modifier.padding(start = 6.dp), color = Palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
             )
         }
     }
@@ -323,7 +354,7 @@ private fun HintBar(section: Section) {
     Text(
         // The same pill as the battery and clock.
         hints, Modifier.padding(start = 18.dp, top = 2.dp, bottom = 6.dp)
-            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+            .background(Palette.pill, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
         color = Palette.text, fontSize = 11.sp, maxLines = 1,
     )
 }

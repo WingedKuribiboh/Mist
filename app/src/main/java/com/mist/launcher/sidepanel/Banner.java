@@ -83,7 +83,7 @@ final class Banner {
         GradientDrawable back = new GradientDrawable();
         back.setColor(Style.CARD);
         back.setCornerRadius(dp(Style.PILL));
-        back.setStroke(dp(1), 0x33FFFFFF);
+        back.setStroke(dp(1), Style.STROKE);
         view.setBackground(back);
 
         ImageView icon = new ImageView(context);

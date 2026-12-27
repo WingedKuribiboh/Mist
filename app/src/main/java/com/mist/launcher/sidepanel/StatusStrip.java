@@ -49,12 +49,14 @@ public final class StatusStrip extends View {
         }
     }
 
-    /** The strip in its dark pill: the one used on the launcher and over other apps. */
+    /** The strip in its own pill: the one used on the launcher and over other apps. Follows Mist's own
+     * Light/Dark setting the same way every other pill does now (the app switcher's own status strip
+     * included), rather than staying a fixed dark chip no matter the theme. */
     public static StatusStrip pill(Context context) {
         StatusStrip strip = new StatusStrip(context);
         float dp = context.getResources().getDisplayMetrics().density;
         GradientDrawable back = new GradientDrawable();
-        back.setColor(0x99000000);
+        back.setColor(Style.PILL_BG);
         back.setCornerRadius(12 * dp);
         strip.setBackground(back);
         strip.setPadding(Math.round(10 * dp), Math.round(3 * dp), Math.round(10 * dp), Math.round(3 * dp));
@@ -177,6 +179,22 @@ public final class StatusStrip extends View {
         return null;
     }
 
+    /** The icon/text color: Mist's own text color, light or dark, following its theme. */
+    private int iconColor() {
+        return Style.TEXT;
+    }
+
+    /** The same, at a lower alpha (an inactive Wi-Fi bar). */
+    private int iconDimColor() {
+        return (Style.TEXT & 0x00FFFFFF) | 0x55000000;
+    }
+
+    /** The battery outline/cap: Mist's own dim color, so it still reads against a light pill, not
+     * just a dark one. */
+    private int shellColor() {
+        return Style.DIM;
+    }
+
     private float batteryWidth() {
         return hidden.contains(Icon.BATTERY.name()) ? 0 : BATTERY + GAP;
     }
@@ -209,7 +227,7 @@ public final class StatusStrip extends View {
         x += 3;
         if (!hidden.contains(Icon.BATTERY.name())) battery(canvas, x);
         x += batteryWidth();
-        fill(0xFFFFFFFF);
+        fill(iconColor());
         paint.setTextSize(TEXT_DP);
         float baseline = HEIGHT / 2 - (paint.ascent() + paint.descent()) / 2;
         canvas.drawText(percent, x, baseline, paint);
@@ -219,11 +237,11 @@ public final class StatusStrip extends View {
 
     private void battery(Canvas canvas, float x) {
         float top = HEIGHT / 2 - 5.5f, bottom = HEIGHT / 2 + 5.5f, right = x + BATTERY - 2.5f;
-        stroke(0xFFB8C2CC, 1.2f);
+        stroke(shellColor(), 1.2f);
         canvas.drawRoundRect(x + 0.6f, top, right, bottom, 2.5f, 2.5f, paint);
-        fill(0xFFB8C2CC);
+        fill(shellColor());
         canvas.drawRect(right + 0.8f, HEIGHT / 2 - 2.5f, right + 2.5f, HEIGHT / 2 + 2.5f, paint);
-        fill(charging ? 0xFF5BD174 : level <= 15 ? 0xFFFF5C5C : saver ? 0xFFFFC245 : 0xFFFFFFFF);
+        fill(charging ? 0xFF5BD174 : level <= 15 ? 0xFFFF5C5C : saver ? 0xFFFFC245 : iconColor());
         float inner = right - x - 4.4f;
         canvas.drawRoundRect(x + 2.5f, top + 1.9f, x + 2.5f + inner * level / 100f, bottom - 1.9f,
                 1, 1, paint);
@@ -241,15 +259,15 @@ public final class StatusStrip extends View {
 
     /** Each icon is drawn in a 14 by 14 square. */
     private void icon(Canvas c, Icon icon) {
-        stroke(0xFFFFFFFF, 1.4f);
+        stroke(iconColor(), 1.4f);
         switch (icon) {
             case WIFI:
                 for (int bar = 1; bar <= 3; bar++) {
-                    paint.setColor(bar <= wifiBars ? 0xFFFFFFFF : 0x55FFFFFF);
+                    paint.setColor(bar <= wifiBars ? iconColor() : iconDimColor());
                     float r = bar * 3.4f;
                     c.drawArc(new RectF(7 - r, 12 - r, 7 + r, 12 + r), 225, 90, false, paint);
                 }
-                fill(0xFFFFFFFF);
+                fill(iconColor());
                 c.drawCircle(7, 11.8f, 1.2f, paint);
                 break;
             case BLUETOOTH:
@@ -260,7 +278,7 @@ public final class StatusStrip extends View {
                         8.2f, 11, 10, 12.4f, 10, 13.5f, 7, 12.6f, 4, 13.5f, 4, 12.4f, 5.8f, 11,
                         5.8f, 8, 0.5f, 9.8f, 0.5f, 8.2f, 5.8f, 5, 5.8f, 2);
                 plane.close();
-                fill(0xFFFFFFFF);
+                fill(iconColor());
                 c.drawPath(plane, paint);
                 break;
             }
@@ -282,7 +300,7 @@ public final class StatusStrip extends View {
                 break;
             case MUTE: {
                 speaker(c);
-                stroke(0xFFFFFFFF, 1.4f);
+                stroke(iconColor(), 1.4f);
                 c.drawLine(9, 5, 13, 9, paint);
                 c.drawLine(13, 5, 9, 9, paint);
                 break;
@@ -294,7 +312,7 @@ public final class StatusStrip extends View {
                 break;
             case HEADPHONES:
                 c.drawArc(new RectF(1.7f, 1.7f, 12.3f, 12.3f), 180, 180, false, paint);
-                fill(0xFFFFFFFF);
+                fill(iconColor());
                 c.drawRoundRect(1, 7, 4.2f, 12.5f, 1, 1, paint);
                 c.drawRoundRect(9.8f, 7, 13, 12.5f, 1, 1, paint);
                 break;
@@ -317,7 +335,7 @@ public final class StatusStrip extends View {
     private void speaker(Canvas c) {
         Path p = path(1, 5, 3.5f, 5, 7, 2, 7, 12, 3.5f, 9, 1, 9);
         p.close();
-        fill(0xFFFFFFFF);
+        fill(iconColor());
         c.drawPath(p, paint);
     }
 

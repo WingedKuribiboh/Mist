@@ -17,6 +17,8 @@
     <uses-permission android:name="com.raofflineproxy.permission.READ_AWARDS" />
 
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Set a plain black wallpaper once Mist becomes the default launcher (see MainActivity). -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- Granted only when installed by the system module (module/), as the recents app. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.SYSTEM_APPLICATION_OVERLAY" tools:ignore="ProtectedPermissions" />

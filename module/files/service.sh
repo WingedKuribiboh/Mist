@@ -24,7 +24,8 @@ case "$cur" in
     *'"system_palette":"66C0F4"'*) ;;
     *) settings put secure theme_customization_overlay_packages "$SEED" ;;
 esac
-cmd uimode night yes
+# Android's own night mode is kept in step with Mist's Light/Dark setting instead, by the sync
+# loop below (theme-sync.sh), rather than forced on here.
 
 off() {
     list=$(cmd overlay list --user 0)

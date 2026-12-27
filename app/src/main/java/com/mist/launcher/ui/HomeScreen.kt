@@ -93,26 +93,20 @@ fun HomeScreen(vm: MainViewModel) {
 
     Column(Modifier.fillMaxSize()) {
         // The game's logo artwork sits top-left; the title is only a fallback when there is none.
-        // A new logo swoops in, then floats gently with a glint sweeping across it now and then.
+        // Switching games dissolves the old logo into dust that reforms into the new one; once that
+        // settles, it floats gently with a glint sweeping across it now and then.
         Box(Modifier.fillMaxWidth().height(152.dp).padding(horizontal = Dimens.margin, vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
-            AnimatedContent(
-                targetState = shown,
-                transitionSpec = {
-                    (fadeIn(tween(380)) + scaleIn(tween(380), initialScale = 0.9f) + slideInHorizontally(tween(380)) { -it / 6 }) togetherWith
-                        (fadeOut(tween(160)))
-                },
-                contentAlignment = Alignment.CenterStart,
-                label = "home-logo",
-            ) { game ->
-                val logo = rememberImage(game?.meta?.logo, 900)
-                if (logo != null) {
-                    AnimatedLogo(logo.asImageBitmap(), game?.title)
-                } else {
-                    Text(
-                        game?.title ?: "Nothing played yet", color = Palette.text, fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            val logo = rememberImage(shown?.meta?.logo, 900)
+            if (logo != null) {
+                // A fixed viewport, same for every logo: resizing it to each logo's own aspect is what
+                // made the dissolve snap to a new size/position instead of morphing through it. The
+                // shader itself fits and left-anchors each logo within this fixed box (see LogoMorph).
+                GameLogo(logo, Modifier.fillMaxSize())
+            } else {
+                Text(
+                    shown?.title ?: "Nothing played yet", color = Palette.text, fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
         }
 

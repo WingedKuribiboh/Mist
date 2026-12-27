@@ -70,7 +70,7 @@ fun AchievementsScreen(vm: MainViewModel, itemId: String) {
             }
             Column(
                 Modifier.padding(start = 12.dp)
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    .background(Palette.pill, RoundedCornerShape(12.dp))
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
                 Text(
@@ -129,7 +129,7 @@ fun AchievementsScreen(vm: MainViewModel, itemId: String) {
         Text(
             "B Back",
             Modifier.padding(start = Dimens.margin, top = 2.dp, bottom = 6.dp)
-                .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+                .background(Palette.pill, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
             color = Palette.text, fontSize = 11.sp, maxLines = 1,
         )
     }

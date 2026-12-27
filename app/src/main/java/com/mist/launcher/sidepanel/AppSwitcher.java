@@ -30,6 +30,7 @@ import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.TextureView;
 import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
@@ -47,6 +48,8 @@ import java.util.List;
 
 import com.mist.launcher.PortalView;
 import com.mist.launcher.R;
+import com.mist.launcher.ui.MistGL;
+import com.mist.launcher.ui.MistTextureRenderer;
 
 import de.robv.android.xposed.XposedBridge;
 
@@ -150,6 +153,15 @@ final class AppSwitcher {
         return Math.round(v * context.getResources().getDisplayMetrics().density);
     }
 
+    /** An ARGB int as the plain 0..1 RGB triple MistGL's uniforms take. */
+    private static float[] rgb(int color) {
+        return new float[]{
+                ((color >> 16) & 0xFF) / 255f,
+                ((color >> 8) & 0xFF) / 255f,
+                (color & 0xFF) / 255f,
+        };
+    }
+
     /**
      * Takes the first screenful of pictures before appearing, so cards do not fill in afterwards.
      * {@code fromSwipe}: the app has just been shrunk to where the first card sits.
@@ -182,7 +194,17 @@ final class AppSwitcher {
                 return super.dispatchKeyEvent(ev);
             }
         };
-        root.setBackground(Style.backdrop());
+        // The same background Mist's own screens have: a corner glow and drifting motes, not just
+        // the plain gradient every other native panel still uses.
+        MistGL gl = new MistGL(false);
+        gl.setAccent(rgb(Style.ACCENT));
+        gl.setGlow(rgb(Style.ACCENT_DEEP));
+        gl.setBg(rgb(Style.BG));
+        TextureView backdrop = new TextureView(context);
+        backdrop.setOpaque(true);
+        backdrop.setSurfaceTextureListener(new MistTextureRenderer(gl));
+        root.addView(backdrop, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         row = ThemeProvider.switcherRow;
         ViewGroup scroller;
@@ -265,7 +287,7 @@ final class AppSwitcher {
 
     private void pill(View v) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(0x99000000);
+        d.setColor(Style.PILL_BG);
         d.setCornerRadius(dp(12));
         v.setBackground(d);
         v.setPadding(dp(10), dp(4), dp(10), dp(4));
@@ -374,7 +396,7 @@ final class AppSwitcher {
 
         ImageView picture = new ImageView(context);
         picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        picture.setBackgroundColor(0xFF05070A);
+        picture.setBackgroundColor(Style.CARD);
         picture.setClipToOutline(true);
         picture.setOutlineProvider(new ViewOutlineProvider() {
             @Override

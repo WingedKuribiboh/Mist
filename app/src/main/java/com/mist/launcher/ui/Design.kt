@@ -37,8 +37,8 @@ fun PillButton(
     modifier: Modifier = Modifier, labelColor: Color = Palette.text, onClick: () -> Unit,
 ) = ScreenFocusable(
     vm, key, isTarget, onClick = onClick, modifier = modifier,
-    // The same dark pill as the status bar.
-    color = Color.Black.copy(alpha = 0.6f), focusedColor = Palette.accentDeep, radius = 12.dp,
+    // The same pill as the status bar.
+    color = Palette.pill, focusedColor = Palette.accentDeep, radius = 12.dp,
 ) {
     Text(
         label, Modifier.padding(horizontal = 10.dp).height(24.dp).wrapContentHeight(Alignment.CenterVertically),
@@ -81,6 +81,6 @@ fun SectionHeader(section: com.mist.launcher.Section, modifier: Modifier = Modif
 @Composable
 fun MenuHints(text: String) =
     Text(
-        text, Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = Dimens.margin, vertical = 6.dp),
+        text, Modifier.fillMaxWidth().background(Palette.pillFaint).padding(horizontal = Dimens.margin, vertical = 6.dp),
         color = Palette.dim, fontSize = 11.sp, maxLines = 1,
     )

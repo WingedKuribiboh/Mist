@@ -288,7 +288,7 @@ fun LibraryScreen(vm: MainViewModel) {
             Tool(vm, "tool:sort", target, "Sort: ${sort.label}") { cycleSort(vm) }
             Spacer(Modifier.weight(1f))
             Text(
-                "${items.size} items", Modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+                "${items.size} items", Modifier.background(Palette.pill, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
                 color = Palette.text, fontSize = 11.sp,
             )
             Spacer(Modifier.weight(1f))

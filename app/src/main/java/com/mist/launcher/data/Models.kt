@@ -101,10 +101,11 @@ data class Settings(
     /** Keys of the Library pills the user has hidden (never "all"). */
     val hiddenTabs: Set<String> = emptySet(),
     val heroBackgrounds: Boolean = true,
+    val mistOverHero: Boolean = false,
     val uiSounds: Boolean = true,
     val ambient: Boolean = true,
     val muteSystemSounds: Boolean = false,
-    val oled: Boolean = false,
+    val oled: Boolean = true,
     val hiddenIcons: Set<String> = emptySet(),
     val appMenuOverlay: Boolean = true,
     /** Whether the developer tools section (LED calibration) is shown at all. */

@@ -290,7 +290,7 @@ private fun themeMenu(vm: MainViewModel): List<Entry> {
     val s = vm.data.settings
     return listOf(
         Entry("Colors", header = true),
-        Entry("OLED black menus", if (s.oled) "On" else "Off") { vm.settings { copy(oled = !oled) } },
+        Entry("Theme", if (s.oled) "Dark" else "Light") { vm.settings { copy(oled = !oled) } },
         Entry("Accent color", s.accentColor.label) {
             choiceMenu(vm, "Accent color", com.mist.launcher.data.AccentColor.entries.map { it.label to it }, { vm.data.settings.accentColor }) { c ->
                 vm.settings { copy(accentColor = c) }
@@ -304,6 +304,7 @@ private fun themeMenu(vm: MainViewModel): List<Entry> {
         Entry("Joystick lights match accent", onOff(s.ledGlow)) { vm.settings { copy(ledGlow = !ledGlow) } },
         Entry("LED calibration", if (s.ledCalLeft.isEmpty() && s.ledCalRight.isEmpty()) "Not set" else "Calibrated") { ledCalMenu(vm) },
         Entry("App switcher layout", if (s.switcherRow) "Sideways row" else "Grid") { vm.settings { copy(switcherRow = !switcherRow) } },
+        Entry("Mist effect over hero art", onOff(s.mistOverHero)) { vm.settings { copy(mistOverHero = !mistOverHero) } },
         Entry("Shape", header = true),
         Entry(
             "Rounded corners",

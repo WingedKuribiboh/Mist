@@ -125,7 +125,7 @@ public final class MenuView extends LinearLayout {
         hints.setText(swapAB ? "B Select    A Close" : "A Select    B Close");
         hints.setTextSize(11);
         hints.setTextColor(Style.DIM);
-        hints.setBackgroundColor(0x59000000);
+        hints.setBackgroundColor(Style.PILL_BG_FAINT);
         hints.setPadding(dp(Style.MARGIN), dp(6), dp(Style.MARGIN), dp(6));
         addView(hints, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
