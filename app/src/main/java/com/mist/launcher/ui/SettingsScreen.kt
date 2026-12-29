@@ -181,7 +181,7 @@ fun SettingsScreen(vm: MainViewModel) {
 
     Row(Modifier.fillMaxSize()) {
         LazyColumn(
-            Modifier.weight(0.2f).fillMaxHeight(),
+            Modifier.weight(0.2f).fillMaxHeight().edgeFade(52.dp, 48.dp),
             contentPadding = PaddingValues(start = Dimens.margin, end = 14.dp, top = 52.dp, bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -198,7 +198,7 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
         LazyColumn(
-            Modifier.weight(0.8f).fillMaxHeight(),
+            Modifier.weight(0.8f).fillMaxHeight().edgeFade(52.dp, 48.dp),
             contentPadding = PaddingValues(start = 6.dp, end = 40.dp, top = 52.dp, bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
