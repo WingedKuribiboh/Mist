@@ -61,7 +61,10 @@ void main(){float d=length(gl_PointCoord*2.-1.);if(d>1.)discard;
  float g=fract(52.9829189*fract(dot(gl_FragCoord.xy+a*999.,vec2(.06711056,.00583715))));
  // Always translucent: the base layer's own opacity comes from the gradient quad drawn under it, not
  // from this pass, so a dim mote lets that glow show through instead of blotting it out as near-black.
- float al=clamp(a*k*1.8,0.,1.);
+ // The same absolute nudge away from bg reads as a much smaller relative step near white than near
+ // black, so a light bg gets a stronger pull to land at a similarly visible result.
+ float bgLum=dot(bg,vec3(.299,.587,.114));
+ float al=clamp(a*k*1.8*mix(1.,2.2,bgLum),0.,1.);
  // A dim mote's own colour leans toward bg, not toward black: over a dark bg that is no different, but
  // over a light one a whole drifting field of dim, nearly-opaque motes no longer compounds into a dark
  // smudge no amount of translucency on its own fixes — each one now fades into the page instead.
