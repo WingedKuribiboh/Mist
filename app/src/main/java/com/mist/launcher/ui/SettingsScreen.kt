@@ -305,6 +305,7 @@ private fun themeMenu(vm: MainViewModel): List<Entry> {
         Entry("LED calibration", if (s.ledCalLeft.isEmpty() && s.ledCalRight.isEmpty()) "Not set" else "Calibrated") { ledCalMenu(vm) },
         Entry("App switcher layout", if (s.switcherRow) "Sideways row" else "Grid") { vm.settings { copy(switcherRow = !switcherRow) } },
         Entry("Mist effect over hero art", onOff(s.mistOverHero)) { vm.settings { copy(mistOverHero = !mistOverHero) } },
+        Entry("Theme tint on hero art", onOff(s.heroThemeTint)) { vm.settings { copy(heroThemeTint = !heroThemeTint) } },
         Entry("Shape", header = true),
         Entry(
             "Rounded corners",

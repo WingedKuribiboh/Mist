@@ -199,13 +199,25 @@ private fun HeroBackground(vm: MainViewModel) {
             Box(Modifier.fillMaxSize().background(Palette.bg)) {
                 Box(Modifier.fillMaxWidth().fillMaxHeight(0.72f)) {
                     Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    // The theme's own fade over the art, darkening it in Dark mode and lightening it in
+                    // Light mode, same as everywhere else, rather than always toward a plain backdrop. Off,
+                    // the art keeps its own colour, but the bottom edge still eases into the backdrop below
+                    // it — just over a shorter stretch, with no wash over the rest of the art.
                     Box(
                         Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(
-                                0f to Palette.bg.copy(alpha = 0.25f),
-                                0.45f to Palette.bg.copy(alpha = 0.3f),
-                                1f to Palette.bg,
-                            ),
+                            if (vm.data.settings.heroThemeTint) {
+                                Brush.verticalGradient(
+                                    0f to Palette.bg.copy(alpha = 0.25f),
+                                    0.45f to Palette.bg.copy(alpha = 0.3f),
+                                    1f to Palette.bg,
+                                )
+                            } else {
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.82f to Color.Transparent,
+                                    1f to Palette.bg,
+                                )
+                            },
                         ),
                     )
                 }

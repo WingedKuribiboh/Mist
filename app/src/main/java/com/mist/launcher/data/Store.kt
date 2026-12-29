@@ -143,6 +143,7 @@ fun encodeSettings(s: Settings): JSONObject = JSONObject()
     .put("hiddenTabs", JSONArray(s.hiddenTabs.toList()))
     .put("heroBackgrounds", s.heroBackgrounds)
     .put("mistOverHero", s.mistOverHero)
+    .put("heroThemeTint", s.heroThemeTint)
     .put("pokemonInPokeDaisy", s.pokemonInPokeDaisy)
     .put("sgdbKey", s.sgdbKey)
     .put("rommUrl", s.rommUrl)
@@ -194,6 +195,7 @@ fun decodeSettings(s: JSONObject): Settings {
         hiddenTabs = s.optJSONArray("hiddenTabs")?.let { a -> strings(a).toSet() } ?: emptySet(),
         heroBackgrounds = s.optBoolean("heroBackgrounds", def.heroBackgrounds),
         mistOverHero = s.optBoolean("mistOverHero", def.mistOverHero),
+        heroThemeTint = s.optBoolean("heroThemeTint", def.heroThemeTint),
         pokemonInPokeDaisy = s.optBoolean("pokemonInPokeDaisy"),
         sgdbKey = s.optString("sgdbKey"),
         rommUrl = s.optString("rommUrl"),

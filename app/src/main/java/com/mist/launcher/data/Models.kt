@@ -102,6 +102,7 @@ data class Settings(
     val hiddenTabs: Set<String> = emptySet(),
     val heroBackgrounds: Boolean = true,
     val mistOverHero: Boolean = false,
+    val heroThemeTint: Boolean = true,
     val uiSounds: Boolean = true,
     val ambient: Boolean = true,
     val muteSystemSounds: Boolean = false,
