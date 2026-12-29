@@ -55,16 +55,20 @@ void main(){
 """
 
 private const val MIST_MOTES_FS = """
-in float a,soft; uniform vec3 bg; out vec4 o;
+in float a,soft; uniform vec3 bg; uniform float overlay; out vec4 o;
 void main(){float d=length(gl_PointCoord*2.-1.);if(d>1.)discard;
  float k=soft>.75?pow(1.-d*d,2.):soft>.25?1.-smoothstep(.35,1.,d):(1.-smoothstep(.86,1.,d))*(.55+.45*d);
  float g=fract(52.9829189*fract(dot(gl_FragCoord.xy+a*999.,vec2(.06711056,.00583715))));
  // Always translucent: the base layer's own opacity comes from the gradient quad drawn under it, not
  // from this pass, so a dim mote lets that glow show through instead of blotting it out as near-black.
  // The same absolute nudge away from bg reads as a much smaller relative step near white than near
- // black, so a light bg gets a stronger pull to land at a similarly visible result.
- float bgLum=dot(bg,vec3(.299,.587,.114));
- float al=clamp(a*k*1.8*mix(1.,2.2,bgLum),0.,1.);
+ // black, so a light bg gets a stronger pull to land at a similarly visible result — but the rare big,
+ // soft==0 ones are already plenty visible by sheer size, so the same pull would turn them into obvious
+ // bubbles; only the haze and the small bright points get it. Over hero art the backdrop is not the flat
+ // bg colour this is sized for, so the pull would just paint pale blobs over the art; left alone there.
+ float bgLum=overlay>.5?0.:dot(bg,vec3(.299,.587,.114));
+ float softBoost=soft>.75?2.4:soft>.25?1.6:1.;
+ float al=clamp(a*k*1.8*mix(1.,softBoost,bgLum),0.,1.);
  // A dim mote's own colour leans toward bg, not toward black: over a dark bg that is no different, but
  // over a light one a whole drifting field of dim, nearly-opaque motes no longer compounds into a dark
  // smudge no amount of translucency on its own fixes — each one now fades into the page instead.
@@ -187,6 +191,7 @@ class MistGL(private val overlay: Boolean) {
         // Every instance of this shader — the base layer, the hero-art overlay, the app switcher's own
         // copy — leans a dim mote toward the theme's own background the same way, light or dark.
         GLES30.glUniform3f(u("bg"), bg[0], bg[1], bg[2])
+        GLES30.glUniform1f(u("overlay"), if (overlay) 1f else 0f)
         GLES30.glUniform3fv(u("pulse"), 4, pulse, 0)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glDrawArrays(GLES30.GL_POINTS, 0, MOTE_COUNT)
