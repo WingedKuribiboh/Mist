@@ -52,8 +52,17 @@ final class MistMenu {
 
     private void add() {
         ThemeProvider.apply(context);
-        root = new SwipeAway(context, swipeAway(),
-                ViewConfiguration.get(context).getScaledTouchSlop(), false) {
+        sheet = new MenuView(context, null, false, this::open, this::close);
+        // Only the strip the sheet actually sits in is swiped away by its own edge; the rest of the
+        // window, behind it, just closes on any touch, so a drag started there is not half-mistaken
+        // for an unfinished swipe of the sheet and snapped back open.
+        SwipeAway panel = new SwipeAway(context, swipeAway(),
+                ViewConfiguration.get(context).getScaledTouchSlop(), false);
+        panel.setDefaultFocusHighlightEnabled(false);
+        panel.addView(sheet, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        root = new FrameLayout(context) {
             @Override
             public boolean dispatchKeyEvent(KeyEvent ev) {
                 if (sheet.handleKey(ev)) return true;
@@ -62,8 +71,7 @@ final class MistMenu {
         };
         root.setDefaultFocusHighlightEnabled(false);
         root.setOnClickListener(v -> close());
-        sheet = new MenuView(context, null, false, this::open, this::close);
-        root.addView(sheet, new FrameLayout.LayoutParams(
+        root.addView(panel, new FrameLayout.LayoutParams(
                 dp(MenuView.WIDTH_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.LEFT));
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(

@@ -29,6 +29,8 @@ import de.robv.android.xposed.XposedBridge;
  * Mist's touch gestures, fed by SystemUI's back-gesture input monitor in place of the stock back
  * swipe: right edge for the quick panel, left edge for the Mist menu, up from either bottom corner
  * for back, down from the top for the status pill. Other bottom swipes are left to Android.
+ * The left edge is really the Home button's own toggle wearing a swipe: over Mist's own screens the
+ * menu already exists in there, so it is that same one which opens, not a second copy laid over it.
  */
 final class Gestures {
     // WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL (hidden; SystemUI may use it).
@@ -36,7 +38,7 @@ final class Gestures {
     private static final String MIST = "com.mist.launcher";
 
     private enum Zone {
-        PANEL, MENU, BACK, STATUS
+        PANEL, MENU, HOME, BACK, STATUS
     }
 
     private final Context context;
@@ -87,7 +89,7 @@ final class Gestures {
                 }
                 float slop = ViewConfiguration.get(context).getScaledTouchSlop();
                 float along = travel(ev);
-                float across = zone == Zone.PANEL || zone == Zone.MENU
+                float across = zone == Zone.PANEL || zone == Zone.MENU || zone == Zone.HOME
                         ? Math.abs(ev.getRawY() - downY) : Math.abs(ev.getRawX() - downX);
                 if (along > slop && along > across) {
                     // The app, and Android's home gesture, are told the touch is over.
@@ -145,6 +147,7 @@ final class Gestures {
             case PANEL:
                 return downX - ev.getRawX();
             case MENU:
+            case HOME:
                 return ev.getRawX() - downX;
             case STATUS:
                 return ev.getRawY() - downY;
@@ -164,7 +167,7 @@ final class Gestures {
             return Zone.BACK;
         }
         if (y > screen.y - dp(32)) return null;
-        if (x < dp(24)) return Zone.MENU;
+        if (x < dp(24)) return onMist() ? Zone.HOME : Zone.MENU;
         if (x > screen.x - dp(24)) return Zone.PANEL;
         if (y < dp(24)) return Zone.STATUS;
         return null;
@@ -175,6 +178,11 @@ final class Gestures {
         switch (which) {
             case BACK:
                 back();
+                break;
+            case HOME:
+                // The same toggle a real Home press sends, so the one menu that is already inside
+                // Mist answers it, instead of a second window from here laid over that same screen.
+                injectKey(KeyEvent.KEYCODE_BACK, InputDevice.SOURCE_GAMEPAD);
                 break;
             case STATUS:
                 // The launcher already shows the status there.
@@ -241,16 +249,20 @@ final class Gestures {
     }
 
     private void back() {
+        injectKey(KeyEvent.KEYCODE_BACK, InputDevice.SOURCE_KEYBOARD);
+    }
+
+    /** As if a real key with this source had been pressed and released just now. */
+    private void injectKey(int keyCode, int source) {
         try {
             Class<?> type = Class.forName("android.hardware.input.InputManager");
             Object input = type.getMethod("getInstance").invoke(null);
             Method inject = type.getMethod("injectInputEvent", InputEvent.class, int.class);
             long now = SystemClock.uptimeMillis();
             for (int action : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
-                inject.invoke(input, new KeyEvent(now, now, action, KeyEvent.KEYCODE_BACK, 0, 0,
+                inject.invoke(input, new KeyEvent(now, now, action, keyCode, 0, 0,
                         KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
-                        KeyEvent.FLAG_FROM_SYSTEM | KeyEvent.FLAG_VIRTUAL_HARD_KEY,
-                        InputDevice.SOURCE_KEYBOARD), 0);
+                        KeyEvent.FLAG_FROM_SYSTEM | KeyEvent.FLAG_VIRTUAL_HARD_KEY, source), 0);
             }
         } catch (ReflectiveOperationException e) {
             XposedBridge.log(e);

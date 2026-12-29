@@ -263,25 +263,30 @@ private fun Sidebar(vm: MainViewModel) {
                     if (away) vm.closeSidebar() else scope.launch { glide(1f) }
                 }
             }
-            SwipeAway(context, swipe, ViewConfiguration.get(context).scaledTouchSlop, false).apply {
-                setOnClickListener { vm.closeSidebar() }
+            // The scrim behind the panel: any touch there, tap or drag, just closes the menu, rather
+            // than being picked up as a half-finished swipe of the panel and snapping it back open.
+            // Only the panel strip itself (its own child, below) is swiped away by its own edge.
+            FrameLayout(context).apply {
                 isFocusable = false
                 defaultFocusHighlightEnabled = false
-                val menu = MenuView(
-                    context, vm.section.name, vm.data.settings.swapAB,
-                    { vm.go(Section.valueOf(it)) }, { vm.toggleSidebar() },
-                )
-                vm.sideMenu = menu
-                addView(
-                    menu,
-                    FrameLayout.LayoutParams((MenuView.WIDTH_DP * density).roundToInt(), FrameLayout.LayoutParams.MATCH_PARENT),
-                )
+                setOnClickListener { vm.closeSidebar() }
+                val panel = SwipeAway(context, swipe, ViewConfiguration.get(context).scaledTouchSlop, false).apply {
+                    isFocusable = false
+                    defaultFocusHighlightEnabled = false
+                    val menu = MenuView(
+                        context, vm.section.name, vm.data.settings.swapAB,
+                        { vm.go(Section.valueOf(it)) }, { vm.toggleSidebar() },
+                    )
+                    vm.sideMenu = menu
+                    addView(menu, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                }
+                addView(panel, FrameLayout.LayoutParams((MenuView.WIDTH_DP * density).roundToInt(), FrameLayout.LayoutParams.MATCH_PARENT))
             }
         },
         update = { view ->
-            val menu = view.getChildAt(0)
+            val panel = view.getChildAt(0)
             val width = MenuView.WIDTH_DP * view.resources.displayMetrics.density
-            menu.translationX = -width * (1f - PanelMotion.ease(shown.value))
+            panel.translationX = -width * (1f - PanelMotion.ease(shown.value))
             view.setBackgroundColor(android.graphics.Color.argb((255 * PanelMotion.dim(shown.value)).roundToInt(), 0, 0, 0))
         },
         modifier = Modifier.fillMaxSize().focusProperties { canFocus = false },
