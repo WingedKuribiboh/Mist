@@ -6,17 +6,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.drawBehind
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -42,9 +39,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -175,68 +170,6 @@ fun AppRoot(vm: MainViewModel) = MistTheme {
         Sidebar(vm)
         OverlayHost(vm)
     }
-    }
-}
-
-/** SteamGridDB hero art for the highlighted game, fading into the normal backdrop. */
-@Composable
-private fun HeroBackground(vm: MainViewModel) {
-    if (!vm.data.settings.heroBackgrounds || (vm.section != Section.HOME && vm.section != Section.LIBRARY)) return
-    val item = vm.highlightId?.let { vm.item(it) }
-    val hero = item?.meta?.hero
-    val artAccent = item?.let { rememberArtAccent(it, vm.data.settings.accentMode) }
-    Crossfade(hero, label = "hero") { uri ->
-        val bitmap = rememberImage(uri, 600)
-        if (bitmap != null) {
-            // The whole screen is painted, so the art fades out with no seam against the backdrop.
-            // Hero art replaces the root Box's own background outright, so it carries the same corner
-            // glow itself — in the game's own highlight colour, like the mist already does over it. The
-            // glow is drawn last, over the hero art rather than behind it: drawn behind, it was hidden
-            // wherever the art's own opaque content covers it (nearly the whole screen), surviving only
-            // below the art's own box — where, on a screen with nothing else to cover that seam (Library,
-            // unlike Home's shelf row), the art's fade-to-background met a background that, just past the
-            // seam, abruptly picked up a glow tint the fade never accounted for.
-            Box(Modifier.fillMaxSize().background(Palette.bg)) {
-                Box(Modifier.fillMaxWidth().fillMaxHeight(0.72f)) {
-                    Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    // The theme's own fade over the art, darkening it in Dark mode and lightening it in
-                    // Light mode, same as everywhere else, rather than always toward a plain backdrop. Off,
-                    // the art keeps its own colour, but the bottom edge still eases into the backdrop below
-                    // it — just over a shorter stretch, with no wash over the rest of the art.
-                    Box(
-                        Modifier.fillMaxSize().background(
-                            if (vm.data.settings.heroThemeTint) {
-                                Brush.verticalGradient(
-                                    0f to Palette.bg.copy(alpha = 0.25f),
-                                    0.45f to Palette.bg.copy(alpha = 0.3f),
-                                    1f to Palette.bg,
-                                )
-                            } else {
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.82f to Color.Transparent,
-                                    1f to Palette.bg,
-                                )
-                            },
-                        ),
-                    )
-                }
-                // Over a game's own hero art, the mist glows in that game's highlight colour, not the
-                // theme's — the full screen now, not just the art's own box, so it does not hard-clip at
-                // that box's own bottom edge the same way the corner glow above once did.
-                if (vm.data.settings.mistOverHero) MistBackground(Modifier.fillMaxSize(), overlay = true, accent = artAccent ?: Palette.accent)
-                Box(
-                    Modifier.fillMaxSize().drawBehind {
-                        drawRect(
-                            Brush.radialGradient(
-                                listOf((artAccent ?: Palette.accentDeep).copy(alpha = 0.28f), Color.Transparent),
-                                center = androidx.compose.ui.geometry.Offset(size.width * 0.85f, 0f), radius = size.width * 0.7f,
-                            ),
-                        )
-                    },
-                )
-            }
-        }
     }
 }
 
