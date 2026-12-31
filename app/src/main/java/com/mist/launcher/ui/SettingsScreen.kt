@@ -171,9 +171,8 @@ fun SettingsScreen(vm: MainViewModel) {
         add(Category("System") { systemMenu(vm) })
         if (s.devTools) add(Category("Developer tools") { devToolsMenu(vm) })
     }
-    var selectedRaw by remember { mutableIntStateOf(0) }
     // Turning developer tools off while it is the one shown must not leave this pointing past the end.
-    val selected = selectedRaw.coerceIn(categories.indices)
+    val selected = vm.settingsCategory.coerceIn(categories.indices)
     LaunchedEffect(selected) { if (categories[selected].label == "Achievements") vm.syncAchievements(quiet = true) }
     val options = categories[selected].entries()
     val keys = categories.map { "s:${it.label}" } + options.map { "o:${categories[selected].label}:${it.label}" }
@@ -181,24 +180,24 @@ fun SettingsScreen(vm: MainViewModel) {
 
     Row(Modifier.fillMaxSize()) {
         LazyColumn(
-            Modifier.weight(0.2f).fillMaxHeight().edgeFade(52.dp, 48.dp),
+            Modifier.weight(0.2f).fillMaxHeight().edgeFade(52.dp, 48.dp).verticalFocusBoundary(),
             contentPadding = PaddingValues(start = Dimens.margin, end = 14.dp, top = 52.dp, bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            itemsIndexed(categories) { i, c ->
+            itemsIndexed(categories, key = { _, c -> c.label }) { i, c ->
                 val key = "s:${c.label}"
                 ScreenFocusable(
-                    vm, key, key == target, onClick = { selectedRaw = i }, modifier = Modifier.fillMaxWidth().revealRoom(vertical = 48.dp),
+                    vm, key, key == target, onClick = { vm.settingsCategory = i }, modifier = Modifier.fillMaxWidth().revealRoom(vertical = 48.dp),
                     grow = 1.02f, focusedColor = Palette.accentDeep,
                     color = if (i == selected) androidx.compose.ui.graphics.lerp(Palette.card, Palette.accentDeep, 0.4f) else Palette.card,
-                    onFocus = { selectedRaw = i },
+                    onFocus = { vm.settingsCategory = i },
                 ) {
                     Text(c.label, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp), color = Palette.text, fontSize = 13.sp)
                 }
             }
         }
         LazyColumn(
-            Modifier.weight(0.8f).fillMaxHeight().edgeFade(52.dp, 48.dp),
+            Modifier.weight(0.8f).fillMaxHeight().edgeFade(52.dp, 48.dp).verticalFocusBoundary(),
             contentPadding = PaddingValues(start = 6.dp, end = 40.dp, top = 52.dp, bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {

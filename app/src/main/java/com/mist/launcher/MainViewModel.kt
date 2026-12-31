@@ -207,6 +207,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The game whose background art is on show. */
     var highlightId by mutableStateOf<String?>(null)
 
+    /** Which category Settings has open, down its left column. Kept here rather than as the
+     * screen's own remembered state: a setting that touches the whole theme recomposes so much of
+     * the tree at once that a plain remember there can lose its value given just the wrong timing. */
+    var settingsCategory by mutableIntStateOf(0)
+
     /** Progress text while artwork is downloading, otherwise null. */
     var artStatus by mutableStateOf<String?>(null)
         private set

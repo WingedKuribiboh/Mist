@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.mist.launcher.ui
 
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -397,6 +399,23 @@ fun Modifier.edgeFade(top: Dp, bottom: Dp): Modifier = this
             blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
         )
     }
+
+/**
+ * Keeps an Up or Down d-pad move from leaving this list for whatever else sits beside it: Compose's
+ * default focus search is purely spatial, so pressing Up from a list's own first row (nothing left
+ * above it there) can otherwise jump sideways into a neighbouring column just because something in it
+ * happens to sit higher on screen — landing focus somewhere the user never meant to go. Left and
+ * right still cross normally, so moving between adjacent columns on purpose still works.
+ */
+fun Modifier.verticalFocusBoundary(): Modifier = this.focusProperties {
+    exit = { direction ->
+        if (direction == androidx.compose.ui.focus.FocusDirection.Up || direction == androidx.compose.ui.focus.FocusDirection.Down) {
+            FocusRequester.Cancel
+        } else {
+            FocusRequester.Default
+        }
+    }
+}
 
 /**
  * For d-pad moves to something not drawn yet: if the list is still gliding, waits for the glide to bring it in

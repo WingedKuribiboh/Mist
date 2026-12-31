@@ -90,7 +90,12 @@ void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-
 private const val MIST_BG_FS = """
 precision highp float; uniform vec2 res; uniform vec3 glow,bg; out vec4 o;
 void main(){vec2 c=vec2(res.x*.85,res.y);float t=clamp(length(gl_FragCoord.xy-c)/(res.x*.7),0.,1.);
- o=vec4(mix(bg,glow,(1.-t)*.28),1.);}
+ // Mixing a given weight of glow into bg desaturates far more over a near-white bg than a near-black
+ // one — the same weight that reads as a rich, dim accent over black fades to a pale wash over white.
+ // More weight there keeps the glow looking like the same colour in both themes.
+ float bgLum=dot(bg,vec3(.299,.587,.114));
+ float w=(1.-t)*.28*mix(1.,2.6,bgLum);
+ o=vec4(mix(bg,glow,w),1.);}
 """
 
 /** Lower than the prototype's own 70k default — this runs continuously behind a UI, not as a one-off demo. */
